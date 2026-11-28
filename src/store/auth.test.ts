@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError, COPY, type Me } from '@acnevision/shared';
 
 const h = vi.hoisted(() => ({
@@ -9,13 +9,14 @@ const h = vi.hoisted(() => ({
   resetScan: vi.fn(),
   updateUser: vi.fn(),
   resetForEmail: vi.fn(),
+  onAuth: vi.fn(),
 }));
 
 vi.mock('../lib/runtime', () => ({
   mock: null,
   supabase: {
     auth: {
-      signInWithPassword: h.signIn, signOut: h.signOut, getSession: h.getSession, onAuthStateChange: vi.fn(),
+      signInWithPassword: h.signIn, signOut: h.signOut, getSession: h.getSession, onAuthStateChange: h.onAuth,
       updateUser: h.updateUser, resetPasswordForEmail: h.resetForEmail,
     },
   },
@@ -162,5 +163,98 @@ describe('password reset', () => {
     await expect(useAuth.getState().updatePassword('password-baru-1')).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     h.updateUser.mockResolvedValue({ error: { message: 'New password should be different from the old password.', status: 422 } });
     await expect(useAuth.getState().updatePassword('password-baru-1')).rejects.toMatchObject({ code: 'SAME_PASSWORD' });
+  });
+});
+
+/** A tab storage the store can read the recovery mark from. */
+function stubTabStorage(initial: Record<string, string> = {}) {
+  const store = new Map(Object.entries(initial));
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
+  return store;
+}
+const MARK = 'acnevision.recovery';
+
+describe('a recovery session is not an ordinary login', () => {
+  let emit: (event: string, session: unknown) => Promise<void>;
+  beforeEach(() => {
+    h.onAuth.mockImplementation((cb: (e: string, s: unknown) => Promise<void>) => {
+      emit = cb;
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    });
+    h.getMe.mockResolvedValue(me);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('init leaves the user out (no name in the navbar) when the tab is in recovery', async () => {
+    stubTabStorage({ [MARK]: '1' });
+    h.getSession.mockResolvedValue({ data: { session: { access_token: 'recovery' } } });
+    await useAuth.getState().init();
+    expect(useAuth.getState().user).toBeNull();
+    expect(h.getMe).not.toHaveBeenCalled();
+    expect(useAuth.getState().ready).toBe(true);
+  });
+
+  it('init still signs an ordinary saved session in', async () => {
+    stubTabStorage();
+    h.getSession.mockResolvedValue({ data: { session: { access_token: 't' } } });
+    await useAuth.getState().init();
+    expect(useAuth.getState().user).toBe(me);
+  });
+
+  it('the PASSWORD_RECOVERY event does not make the user a logged-in user', async () => {
+    stubTabStorage();
+    h.getSession.mockResolvedValue({ data: { session: null } });
+    await useAuth.getState().init();
+    await emit('PASSWORD_RECOVERY', { access_token: 'recovery' });
+    expect(useAuth.getState().user).toBeNull();
+    expect(h.getMe).not.toHaveBeenCalled();
+  });
+
+  it('later events of the recovery session (refresh, update) do not either, while the tab is marked', async () => {
+    stubTabStorage({ [MARK]: '1' });
+    h.getSession.mockResolvedValue({ data: { session: null } });
+    await useAuth.getState().init();
+    await emit('TOKEN_REFRESHED', { access_token: 'recovery' });
+    await emit('USER_UPDATED', { access_token: 'recovery' });
+    expect(useAuth.getState().user).toBeNull();
+    expect(h.getMe).not.toHaveBeenCalled();
+  });
+
+  it('ordinary events still set the user when the tab is not in recovery', async () => {
+    stubTabStorage();
+    h.getSession.mockResolvedValue({ data: { session: null } });
+    await useAuth.getState().init();
+    await emit('SIGNED_IN', { access_token: 't' });
+    expect(useAuth.getState().user).toBe(me);
+  });
+
+  it('login clears the mark before signing in, so its sign-in event counts as a real login', async () => {
+    const store = stubTabStorage({ [MARK]: '1' });
+    let markedAtSignIn: boolean | null = null;
+    h.signIn.mockImplementation(async () => { markedAtSignIn = store.has(MARK); return { error: null }; });
+    await useAuth.getState().login('sari@mail.com', 'secret123');
+    expect(markedAtSignIn).toBe(false);
+    expect(useAuth.getState().user).toBe(me);
+  });
+
+  it('updatePassword signs out, clears the mark, and leaves no user behind', async () => {
+    const store = stubTabStorage({ [MARK]: '1' });
+    useAuth.setState({ user: me });
+    h.updateUser.mockResolvedValue({ error: null });
+    h.signOut.mockImplementation(async () => { expect(store.has(MARK)).toBe(true); return { error: null }; }); // mark stays until the session is gone
+    await useAuth.getState().updatePassword('password-baru-1');
+    expect(h.signOut).toHaveBeenCalledTimes(1);
+    expect(store.has(MARK)).toBe(false);
+    expect(useAuth.getState().user).toBeNull();
+  });
+
+  it('logout clears the mark', async () => {
+    const store = stubTabStorage({ [MARK]: '1' });
+    await useAuth.getState().logout();
+    expect(store.has(MARK)).toBe(false);
   });
 });

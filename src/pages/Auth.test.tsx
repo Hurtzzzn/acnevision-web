@@ -15,10 +15,10 @@ vi.mock('../lib/runtime', () => ({
 import { NewPasswordScreen } from './Auth';
 
 const nc = COPY.auth.newPassword;
-const render = (status: 'checking' | 'ready' | 'invalid') =>
+const render = (status: 'checking' | 'ready' | 'invalid', invalidReason?: 'expired' | 'unknown') =>
   renderToStaticMarkup(
     <StaticRouter location="/">
-      <NewPasswordScreen status={status} submitPassword={async () => {}} />
+      <NewPasswordScreen status={status} invalidReason={invalidReason} submitPassword={async () => {}} />
     </StaticRouter>,
   );
 
@@ -38,17 +38,33 @@ describe('/reset-password, valid recovery link', () => {
   });
 });
 
-describe('/reset-password, invalid or expired link', () => {
-  const html = render('invalid');
-  it('explains the problem and offers to resend the link', () => {
-    expect(html).toContain(nc.invalidTitle);
-    expect(html).toContain(nc.invalid);
+describe('/reset-password, expired or used link (otp_expired)', () => {
+  const html = render('invalid', 'expired');
+  it('says the link expired or was already used, and offers to resend it', () => {
+    expect(html).toContain('Tautan sudah kedaluwarsa atau sudah dipakai. Kirim ulang tautan.');
     expect(html).toContain(nc.resend);
     expect(html).toContain('href="/forgot-password"');
+    expect(html).not.toContain(nc.invalid);
   });
   it('shows no form', () => {
     expect(html).not.toContain('<form');
     expect(html).not.toContain('id="new-password"');
+  });
+});
+
+describe('/reset-password, a link whose session could not be picked up', () => {
+  const html = render('invalid', 'unknown');
+  it('gives the generic message with the same-browser advice, not the expired one', () => {
+    expect(html).toContain(nc.invalidTitle);
+    expect(html).toContain('browser yang sama');
+    expect(html).not.toContain(nc.expired);
+    expect(html).toContain('href="/forgot-password"');
+  });
+  it('is the default reason', () => {
+    expect(render('invalid')).toContain('browser yang sama');
+  });
+  it('shows no form', () => {
+    expect(html).not.toContain('<form');
   });
 });
 

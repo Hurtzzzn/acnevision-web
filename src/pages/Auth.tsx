@@ -4,7 +4,7 @@ import { Check, Circle, Eye, EyeOff, Loader2, Lock, Mail, User, type LucideIcon 
 import { ApiRequestError, COPY } from '@acnevision/shared';
 import { useAuth } from '../store/auth';
 import { recoverySignals, USE_MOCK } from '../lib/runtime';
-import { resolveRecovery } from '../lib/recovery';
+import { resolveRecovery, type InvalidReason } from '../lib/recovery';
 import { authPath, DEFAULT_AFTER_LOGIN, safeRedirect } from '../lib/redirect';
 import {
   PASSWORD_MIN_LENGTH, validateConfirmPassword, validateEmail, validateLoginPassword, validateName, validateNewPassword,
@@ -430,8 +430,10 @@ export function ForgotPassword() {
 type RecoveryStatus = 'checking' | 'ready' | 'invalid';
 
 /** The screen behind the e-mailed link. `status` comes from the page below; it is a prop so each state can be rendered on its own. */
-export function NewPasswordScreen({ status, submitPassword }: {
+export function NewPasswordScreen({ status, invalidReason = 'unknown', submitPassword }: {
   status: RecoveryStatus;
+  /** Only read when `status` is 'invalid'. */
+  invalidReason?: InvalidReason;
   submitPassword: (password: string) => Promise<void>;
 }) {
   const nc = c.newPassword;
@@ -494,11 +496,13 @@ export function NewPasswordScreen({ status, submitPassword }: {
   }
 
   if (status === 'invalid' || expired) {
+    // A session that ran out while the form was open is an expired link too.
+    const isExpired = expired || invalidReason === 'expired';
     return (
       <AuthCard>
         <header className="space-y-2">
-          <h1>{nc.invalidTitle}</h1>
-          <p role="alert">{nc.invalid}</p>
+          <h1>{isExpired ? nc.expiredTitle : nc.invalidTitle}</h1>
+          <p role="alert">{isExpired ? nc.expired : nc.invalid}</p>
         </header>
         <Link to="/forgot-password" className="btn-primary w-full py-3 text-base">{nc.resend}</Link>
         <p className="text-center">
@@ -571,14 +575,19 @@ export function NewPassword() {
   const updatePassword = useAuth((s) => s.updatePassword);
   // Demo mode has no e-mail link, so the form is simply shown.
   const [status, setStatus] = useState<RecoveryStatus>(USE_MOCK ? 'ready' : 'checking');
+  const [reason, setReason] = useState<InvalidReason>('unknown');
 
   useEffect(() => {
     if (USE_MOCK) return;
     if (!recoverySignals) { setStatus('invalid'); return; }
     let alive = true;
-    resolveRecovery(recoverySignals).then((result) => { if (alive) setStatus(result); });
+    resolveRecovery(recoverySignals).then((result) => {
+      if (!alive) return;
+      if (result.status === 'invalid') setReason(result.reason);
+      setStatus(result.status);
+    });
     return () => { alive = false; };
   }, []);
 
-  return <NewPasswordScreen status={status} submitPassword={updatePassword} />;
+  return <NewPasswordScreen status={status} invalidReason={reason} submitPassword={updatePassword} />;
 }

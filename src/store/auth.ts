@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { ApiRequestError, COPY, type Me } from '@acnevision/shared';
 import { api, mock, supabase } from '../lib/runtime';
-import { clearRecovery } from '../lib/recovery';
+import { clearRecovery, isRecoveryMarked } from '../lib/recovery';
 import { setApiErrorListener } from '../lib/apiErrors';
 import { isInactiveAccountError } from '../lib/accountStatus';
 import { useScan } from './scan';
@@ -48,9 +48,11 @@ export const useAuth = create<AuthState>((set, get) => ({
         set({ user: mock.auth.current() });
       } else if (supabase) {
         const { data } = await supabase.auth.getSession();
-        set({ user: data.session ? await api.getMe() : null });
-        supabase.auth.onAuthStateChange(async (_e, session) => {
+        // A recovery session only lets the user choose a new password: it is not a login, so no user, no name in the navbar.
+        set({ user: data.session && !isRecoveryMarked() ? await api.getMe() : null });
+        supabase.auth.onAuthStateChange(async (event, session) => {
           if (!session) useScan.getState().reset();
+          if (event === 'PASSWORD_RECOVERY' || isRecoveryMarked()) { set({ user: null }); return; }
           set({ user: session ? await api.getMe().catch(() => null) : null });
         });
       }
@@ -73,6 +75,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       return me;
     }
     if (!supabase) throw authError('Supabase belum dikonfigurasi.', 'INTERNAL_ERROR');
+    clearRecovery(); // before signing in: the sign-in event must be treated as a real login, not as the recovery session
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw authError('Email atau password salah.');
     let me: Me;
@@ -118,9 +121,10 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (error.status === 401 || error.status === 403 || /session|jwt|expired/i.test(error.message)) throw authError(error.message, 'UNAUTHORIZED');
       throw authError(error.message, 'INTERNAL_ERROR');
     }
-    clearRecovery();
     // The recovery link signed the user in. End that session so the next step is a normal sign-in with the new password.
+    // The mark stays until the session is gone, so no event in between turns it into a login.
     await endSupabaseSession();
+    clearRecovery();
     useScan.getState().reset();
     set({ user: null });
   },
@@ -128,6 +132,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   async logout() {
     if (mock) mock.auth.logout();
     else await supabase?.auth.signOut();
+    clearRecovery();
     // The analysis and its photo belong to the signed-in user: drop them (memory and sessionStorage) on logout.
     useScan.getState().reset();
     set({ user: null });

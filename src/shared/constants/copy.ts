@@ -629,8 +629,12 @@ export const COPY = {
       doneTitle: 'Kata sandi sudah diganti',
       done: 'Kata sandi barumu tersimpan. Kamu akan diarahkan ke halaman masuk.',
       toLogin: 'Ke halaman masuk',
-      invalidTitle: 'Tautan tidak berlaku',
-      invalid: 'Tautan untuk mengatur ulang kata sandi ini tidak valid atau sudah kedaluwarsa. Kirim ulang tautan untuk mendapatkan yang baru.',
+      // otp_expired: the link ran out or was already used (e-mail scanners open links before the person does)
+      expiredTitle: 'Tautan tidak berlaku',
+      expired: 'Tautan sudah kedaluwarsa atau sudah dipakai. Kirim ulang tautan.',
+      // Anything else: the session from the link could not be picked up
+      invalidTitle: 'Tautan belum bisa dipakai',
+      invalid: 'Kami belum bisa memproses tautan ini. Coba buka tautan dari email di browser yang sama dengan yang kamu pakai untuk memintanya, atau kirim ulang tautan.',
       resend: 'Kirim ulang tautan',
     },
   },
