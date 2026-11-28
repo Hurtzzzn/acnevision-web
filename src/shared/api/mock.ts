@@ -177,7 +177,7 @@ const TIPS: Record<Severity, string> = {
   very_severe: 'Kami menyarankan kamu berkonsultasi dengan dokter kulit dalam waktu dekat untuk penanganan yang tepat. Sambil menunggu, jaga rutinitas yang lembut dan jangan memencet jerawat.',
 };
 
-function recommendationFor(result: AnalyzeResponse): string {
+function recommendationFor(result: Pick<AnalyzeResponse, 'summary' | 'classification'>): string {
   const cls = result.classification;
   if (result.summary.total_lesions === 0 || !cls) {
     return 'AI tidak menemukan jerawat pada foto ini. Hasil bisa meleset bila cahaya atau sudut foto kurang pas, jadi coba foto ulang dengan pencahayaan lebih terang bila kamu masih ragu. Tetap jaga rutinitas sederhana: pembersih lembut, pelembap, dan tabir surya setiap pagi.';
@@ -331,7 +331,7 @@ export function createMockBackend(): { api: AcneApi; auth: MockAuth } {
       await sleep(300);
       // One simulated heatmap for the whole photo: a wide blob on the face plus a soft one over each detected lesion.
       // Colors run from low influence (blue, transparent) to high (red), the same ramp as the key under the photo.
-      const known = findPending(analysisId)?.result ?? scans().find((s) => s.detail.analysis_id === analysisId)?.detail;
+      const known = findPending(analysisId)?.result ?? scans().find((s) => s.detail.scan_id === analysisId)?.detail;
       const SIZE = 256;
       const c = document.createElement('canvas');
       c.width = c.height = SIZE;
@@ -357,7 +357,9 @@ export function createMockBackend(): { api: AcneApi; auth: MockAuth } {
       const all = scans();
       if (all.some((s) => s.detail.scan_id === analysisId)) throw new ApiRequestError('ALREADY_SAVED', 'Hasil sudah tersimpan.', 409);
       const saved_at = now();
-      const detail: ScanDetail = { ...a.result, is_guest: false, scan_id: analysisId, image_url: a.image, created_at: saved_at, recommendation: recommendationFor(a.result), conversation_id: null };
+      // A saved scan is its own record: it carries no analysis_id, and the mock keeps no stored heatmap (gradcam_url null).
+      const { analysis_id: _analysisId, ...result } = a.result;
+      const detail: ScanDetail = { ...result, scan_id: analysisId, image_url: a.image, created_at: saved_at, recommendation: recommendationFor(a.result), conversation_id: null, gradcam_url: null };
       save(K.scans, [{ detail, thumb: a.thumb, user_id: user.id }, ...all]);
       return { scan_id: analysisId, saved_at };
     },
@@ -489,9 +491,11 @@ export function createMockBackend(): { api: AcneApi; auth: MockAuth } {
     async adminModel(range) {
       requireAdmin();
       await sleep(250);
-      const s = series(range, (_i, r, period) => {
+      const s = series(range, (i, r, period) => {
         const det = 150 + r() * 60, cls = 200 + r() * 80;
-        return { period, avg_detection_ms: det, avg_classification_ms: cls, avg_total_ms: det + cls + 40, error_rate: r() * 0.01, low_confidence_rate: 0.04 + r() * 0.2, avg_confidence: 0.82 + r() * 0.1 };
+        // One period in the series has no timing at all (the API sends null when nothing was measured), to exercise the gap in the chart.
+        const noTiming = i === 2;
+        return { period, avg_detection_ms: noTiming ? null : det, avg_classification_ms: noTiming ? null : cls, avg_total_ms: noTiming ? null : det + cls + 40, error_rate: r() * 0.01, low_confidence_rate: 0.04 + r() * 0.2, avg_confidence: 0.82 + r() * 0.1 };
       }) as ModelStats['series'];
       return {
         active_models: {
@@ -499,7 +503,7 @@ export function createMockBackend(): { api: AcneApi; auth: MockAuth } {
           // Placeholder numbers so the metric row can be seen in demo mode. They describe no real model.
           classification: { ...MOCK_MODEL_INFO.classification, metrics: { macro_f1: 0.78, accuracy: 0.8 } },
         },
-        summary: { requests: 1520, avg_total_ms: 540, p95_total_ms: 1100, error_rate: 0.004, no_lesion_rate: 0.12, low_confidence_rate: 0.07 },
+        summary: { requests: 1520, avg_detection_ms: 180, avg_classification_ms: 260, avg_total_ms: 540, p95_total_ms: 1100, error_rate: 0.004, no_lesion_rate: 0.12, low_confidence_rate: 0.07 },
         severity_distribution: SEVERITY_ORDER.map((severity, i) => ({ severity, scan_count: [610, 540, 260, 50][i], avg_confidence: [0.86, 0.8, 0.77, 0.7][i], low_conf_rate: [0.04, 0.07, 0.1, 0.18][i] })),
         series: s,
       };
@@ -517,7 +521,7 @@ export function createMockBackend(): { api: AcneApi; auth: MockAuth } {
       if (userId === admin.id) throw new ApiRequestError('FORBIDDEN', 'Admin tidak dapat mengubah akunnya sendiri.', 403);
       const users = getUsers();
       const u = users.find((x) => x.id === userId);
-      if (!u) throw new ApiRequestError('NOT_FOUND', 'User tidak ditemukan.', 404);
+      if (!u) throw new ApiRequestError('NOT_FOUND', 'Pengguna tidak ditemukan.', 404);
       // Audit entries use the same action names and `{from, to}` details as the real backend.
       if (patch.status) {
         const from = u.status;

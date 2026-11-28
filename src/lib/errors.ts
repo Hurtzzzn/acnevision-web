@@ -8,4 +8,6 @@ export function fmtDate(iso: string, withTime = false): string {
   });
 }
 
+/** Milliseconds for display; "-" when nothing was measured (null), never a made-up "0 ms". */
+export const fmtMs = (v: number | null | undefined) => (v == null ? '-' : `${Math.round(v)} ms`);
 export const pct = (v: number | null | undefined, digits = 0) => (v == null ? '-' : `${(v * 100).toFixed(digits)}%`);

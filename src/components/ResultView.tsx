@@ -1,11 +1,10 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Focus, ZoomIn, ZoomOut } from 'lucide-react';
-import { COPY, severityMismatch, type AnalyzeResponse } from '@acnevision/shared';
+import { COPY, severityMismatch, type ResultData } from '@acnevision/shared';
 import { api } from '../lib/runtime';
-import { errMessage } from '../lib/errors';
+import { isGradcamOff, nextTab, planGradcam, type GradcamSource } from '../lib/gradcam';
 import { NEW_ANALYSIS_PATH } from '../lib/redirect';
-import { useUi } from '../store/ui';
 import { HeatmapKey, LesionList, ProbabilityBars } from './ClassParts';
 import { DetectedImage } from './DetectedImage';
 import { fitLesions, ToolButton, ZOOM_STEPS } from './PhotoTools';
@@ -21,8 +20,11 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 /** Model name, version and timing: kept out of the main view, folded away by default. */
-function TechDetails({ analysis }: { analysis: AnalyzeResponse }) {
+function TechDetails({ analysis }: { analysis: ResultData }) {
   const model = analysis.model_info?.classification;
+  const total = analysis.timing_ms?.total;
+  // A saved scan may carry neither timing nor model info: then there is nothing to unfold.
+  if (total == null && !model?.name) return null;
   return (
     <details className="group rounded-card border border-border px-4 py-1 text-body-sm text-ink-600">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-label-md text-ink-600 [&::-webkit-details-marker]:hidden">
@@ -30,7 +32,9 @@ function TechDetails({ analysis }: { analysis: AnalyzeResponse }) {
         <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
       </summary>
       <dl className="space-y-2 pb-3">
-        <div className="flex justify-between gap-3"><dt>{R.statTime}</dt><dd className="tnum text-ink-900">{R.timeValue(analysis.timing_ms.total)}</dd></div>
+        {total != null && (
+          <div className="flex justify-between gap-3"><dt>{R.statTime}</dt><dd className="tnum text-ink-900">{R.timeValue(total)}</dd></div>
+        )}
         {model?.name && (
           <div className="flex justify-between gap-3"><dt>{R.modelLabel}</dt><dd className="text-right text-ink-900">{R.modelValue(model.name, model.version)}</dd></div>
         )}
@@ -42,12 +46,13 @@ function TechDetails({ analysis }: { analysis: AnalyzeResponse }) {
 /**
  * Full-analysis layout shared by /analysis/:id and /history/:scanId (docs/06 section 4.4b).
  * Order on a phone: photo, summary, `recommendation`, lesion list, technical details, `bottom` (full width, actions last).
+ * `gradcam` says where the heatmap comes from (see lib/gradcam.ts): fetched by analysis id for a fresh result, or the
+ * stored URL for a saved scan.
  */
-export function ResultView({ analysis, imageUrl, recommendation, bottom }: {
-  analysis: AnalyzeResponse; imageUrl: string; recommendation?: ReactNode; bottom?: ReactNode;
+export function ResultView({ analysis, imageUrl, gradcam, recommendation, bottom }: {
+  analysis: ResultData; imageUrl: string; gradcam: GradcamSource; recommendation?: ReactNode; bottom?: ReactNode;
 }) {
   const { summary, lesions, classification } = analysis;
-  const toast = useUi((s) => s.toast);
   const uid = useId();
   const [tab, setTab] = useState<Tab>('boxes');
   const [zoomIdx, setZoomIdx] = useState(0);
@@ -56,23 +61,38 @@ export function ResultView({ analysis, imageUrl, recommendation, bottom }: {
   const [selected, setSelected] = useState<number | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [camLoading, setCamLoading] = useState(false);
-  const [cam, setCam] = useState<string | null>(null);
+  // Per analysis id: heatmaps already fetched, and ids whose fetch failed (a failure is final, so no retry on every click).
+  const [cams, setCams] = useState<Record<string, string>>({});
+  const [camErrors, setCamErrors] = useState<Record<string, true>>({});
+  const inflight = useRef(new Set<string>());
+
+  const plan = planGradcam(gradcam, classification, cams, camErrors);
+  const gradcamOff = isGradcamOff(plan);
+  const gradcamNote = plan.action === 'blocked' ? (plan.reason === 'failed' ? R.gradcamFailed : R.gradcamNotSaved) : null;
+  const noteId = `${uid}-gradcam-note`;
+  const tabOff = (t: Tab) => t === 'gradcam' && gradcamOff;
 
   const zoom = ZOOM_STEPS[zoomIdx];
   const activeIdx = hovered ?? selected;
   const fit = lesions.length ? fitLesions(lesions) : null;
 
   async function chooseTab(next: Tab) {
+    if (tabOff(next)) return; // the tab is off: no switch, no request, no toast (the note beside the photo says why)
     setTab(next);
-    if (next !== 'gradcam' || cam || !classification) return;
+    if (next !== 'gradcam' || plan.action !== 'fetch') return;
+    const id = plan.analysisId;
+    if (inflight.current.has(id)) return;
+    inflight.current.add(id);
     setCamLoading(true);
     try {
-      // One heatmap for the whole photo; it may already ride along with the classification.
-      setCam(classification.gradcam_png_base64 || await api.getGradcam(analysis.analysis_id));
-    } catch (e) {
-      setTab('boxes');
-      toast(errMessage(e, R.gradcamFailed), 'error');
+      // One heatmap for the whole photo.
+      const png = await api.getGradcam(id);
+      setCams((prev) => ({ ...prev, [id]: png }));
+    } catch {
+      // Stay on the tab: its panel shows the single inline message, and the tab is off from now on.
+      setCamErrors((prev) => ({ ...prev, [id]: true }));
     } finally {
+      inflight.current.delete(id);
       setCamLoading(false);
     }
   }
@@ -80,8 +100,9 @@ export function ResultView({ analysis, imageUrl, recommendation, bottom }: {
   function onTabKey(e: KeyboardEvent) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
-    const i = TABS.findIndex((t) => t.id === tab);
-    const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length].id;
+    if (e.repeat) return; // a held key must not walk the tabs (or fire a request) over and over
+    const next = nextTab(TABS.map((t) => t.id), tab, e.key === 'ArrowRight' ? 1 : -1, tabOff);
+    if (!next) return;
     chooseTab(next);
     document.getElementById(`${uid}-${next}`)?.focus();
   }
@@ -150,8 +171,13 @@ export function ResultView({ analysis, imageUrl, recommendation, bottom }: {
                   <button
                     key={t.id} id={`${uid}-${t.id}`} type="button" role="tab"
                     aria-selected={tab === t.id} aria-controls={`${uid}-panel`} tabIndex={tab === t.id ? 0 : -1}
+                    aria-disabled={tabOff(t.id) || undefined}
+                    aria-describedby={tabOff(t.id) && gradcamNote ? noteId : undefined}
                     onClick={() => chooseTab(t.id)}
-                    className={`min-h-11 rounded-control px-3 text-label-md transition-colors md:min-h-9 ${tab === t.id ? 'bg-white text-primary-700 shadow-card' : 'text-ink-600 hover:text-ink-900'}`}
+                    className={`min-h-11 rounded-control px-3 text-label-md transition-colors md:min-h-9 ${
+                      tabOff(t.id) ? 'cursor-not-allowed text-ink-500 opacity-60'
+                        : tab === t.id ? 'bg-white text-primary-700 shadow-card' : 'text-ink-600 hover:text-ink-900'
+                    }`}
                   >
                     {t.label}
                   </button>
@@ -178,7 +204,7 @@ export function ResultView({ analysis, imageUrl, recommendation, bottom }: {
                 alt={R.imageAlt}
                 aspect={analysis.image.width / analysis.image.height}
                 showBoxes={tab !== 'original'}
-                heatmap={tab === 'gradcam' ? cam : null}
+                heatmap={tab === 'gradcam' && plan.action === 'show' ? plan.heatmap : null}
                 zoom={zoom}
                 activeIdx={activeIdx}
                 selectedIdx={selected}
@@ -190,16 +216,21 @@ export function ResultView({ analysis, imageUrl, recommendation, bottom }: {
 
             <div className="px-4 py-3 text-body-sm text-ink-500 md:px-6">
               {tab === 'gradcam' ? (
-                camLoading ? <Spinner label={R.gradcamLoading} /> : (
+                camLoading ? <Spinner label={R.gradcamLoading} /> : plan.action === 'show' ? (
                   <>
                     <p>{R.gradcamNote}</p>
                     <div className="sm:hidden"><HeatmapKey compact /></div>
                     <div className="hidden sm:block"><HeatmapKey /></div>
                   </>
-                )
+                ) : null
               ) : tab === 'boxes' ? (
                 <p>{R.legend}</p>
               ) : null}
+              {gradcamNote && (
+                <p id={noteId} role={plan.action === 'blocked' && plan.reason === 'failed' ? 'alert' : undefined} className="mt-1">
+                  {gradcamNote}
+                </p>
+              )}
             </div>
           </div>
 

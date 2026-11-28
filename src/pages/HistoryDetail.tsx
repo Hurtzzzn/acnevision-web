@@ -52,6 +52,7 @@ export default function HistoryDetail() {
       <ResultView
         analysis={scan}
         imageUrl={scan.image_url}
+        gradcam={{ kind: 'saved', url: scan.gradcam_url }}
         recommendation={
           scan.recommendation ? (
             <Recommendation text={scan.recommendation} loading={false} severity={scan.classification?.severity ?? null} />

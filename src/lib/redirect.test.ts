@@ -17,6 +17,8 @@ describe('redirect destinations', () => {
     expect(authPath('/login', '//evil.example')).toBe('/login');
     expect(authPath('/login', 'https://evil.example')).toBe('/login');
     expect(authPath('/login', '/login')).toBe('/login');
+    expect(authPath('/login', '/forgot-password')).toBe('/login');
+    expect(authPath('/login', '/reset-password')).toBe('/login');
     expect(authPath('/login', null)).toBe('/login');
   });
 });

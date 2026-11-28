@@ -4,7 +4,7 @@ export const DEFAULT_AFTER_LOGIN = '/dashboard';
 /** "Analisis Baru" for logged-in users (full analysis). Guests use /scan, which is detection only. */
 export const NEW_ANALYSIS_PATH = '/analyze';
 
-const AUTH_PATHS = ['/login', '/register', '/reset-password'];
+const AUTH_PATHS = ['/login', '/register', '/forgot-password', '/reset-password'];
 const BASE = 'http://acnevision.local';
 
 /** Accepts only same-site paths (no open redirect) and never an auth page, which would loop. */

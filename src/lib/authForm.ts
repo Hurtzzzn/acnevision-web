@@ -24,3 +24,9 @@ export function validateNewPassword(value: string): string | null {
   if (!value) return COPY.auth.errors.passwordRequired;
   return value.length >= PASSWORD_MIN_LENGTH ? null : COPY.auth.errors.passwordShort;
 }
+
+/** The confirmation field of a new password: it must be filled and match the password. */
+export function validateConfirmPassword(password: string, confirm: string): string | null {
+  if (!confirm) return COPY.auth.errors.confirmRequired;
+  return confirm === password ? null : COPY.auth.errors.confirmMismatch;
+}

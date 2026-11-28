@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { COPY, type DetectedLesion } from '@acnevision/shared';
 import { isLowConfidence, sortByConfidence } from '../lib/detection';
+import { heatmapSrc } from '../lib/gradcam';
 
 const CHIP = 24;
 /** Distance (px) from a chip's center to its box beyond which a leader line is always drawn. */
@@ -72,7 +73,7 @@ interface DetectedImageProps<T extends BoxLesion> {
   focus?: { cx: number; cy: number; key: number } | null;
   onHover?: (idx: number | null) => void;
   onSelect?: (idx: number) => void;
-  /** Grad-CAM PNG (base64): one heatmap laid over the whole photo, under the boxes. */
+  /** Grad-CAM PNG (base64, or a URL for a saved scan): one heatmap laid over the whole photo, under the boxes. */
   heatmap?: string | null;
   /** Width / height of the photo when known up front (e.g. from the API), so the frame has its final height before the image loads. */
   aspect?: number;
@@ -190,7 +191,7 @@ export function DetectedImage<T extends BoxLesion>({
         />
         {/* Before the boxes in the DOM, so boxes and chips stay on top of the heatmap */}
         {loaded && heatmap && (
-          <img src={`data:image/png;base64,${heatmap}`} alt="" className="pointer-events-none absolute inset-0 block h-full w-full opacity-80" />
+          <img src={heatmapSrc(heatmap)} alt="" className="pointer-events-none absolute inset-0 block h-full w-full opacity-80" />
         )}
         {loaded && showBoxes && lesions.map((l) => {
           const active = activeIdx === l.idx;

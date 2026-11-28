@@ -7,11 +7,18 @@ const h = vi.hoisted(() => ({
   getSession: vi.fn(),
   getMe: vi.fn(),
   resetScan: vi.fn(),
+  updateUser: vi.fn(),
+  resetForEmail: vi.fn(),
 }));
 
 vi.mock('../lib/runtime', () => ({
   mock: null,
-  supabase: { auth: { signInWithPassword: h.signIn, signOut: h.signOut, getSession: h.getSession, onAuthStateChange: vi.fn() } },
+  supabase: {
+    auth: {
+      signInWithPassword: h.signIn, signOut: h.signOut, getSession: h.getSession, onAuthStateChange: vi.fn(),
+      updateUser: h.updateUser, resetPasswordForEmail: h.resetForEmail,
+    },
+  },
   api: { getMe: h.getMe },
 }));
 vi.mock('./scan', () => ({ useScan: { getState: () => ({ reset: h.resetScan }) } }));
@@ -123,5 +130,37 @@ describe('init with a saved session of a deactivated account', () => {
     expect(useAuth.getState().user).toBeNull();
     expect(useAuth.getState().notice).toBeNull();
     expect(h.signOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('password reset', () => {
+  it('sends the e-mailed link to /reset-password', async () => {
+    vi.stubGlobal('window', { location: { origin: 'https://app.example' } });
+    h.resetForEmail.mockResolvedValue({ error: null });
+    await useAuth.getState().resetPassword('sari@mail.com');
+    expect(h.resetForEmail).toHaveBeenCalledWith('sari@mail.com', { redirectTo: 'https://app.example/reset-password' });
+    vi.unstubAllGlobals();
+  });
+
+  it('updatePassword saves the password, then ends the recovery session', async () => {
+    useAuth.setState({ user: me });
+    h.updateUser.mockResolvedValue({ error: null });
+    await useAuth.getState().updatePassword('password-baru-1');
+    expect(h.updateUser).toHaveBeenCalledWith({ password: 'password-baru-1' });
+    expect(h.signOut).toHaveBeenCalledTimes(1);
+    expect(useAuth.getState().user).toBeNull();
+  });
+
+  it('updatePassword keeps the session when saving fails', async () => {
+    h.updateUser.mockResolvedValue({ error: { message: 'boom', status: 500 } });
+    await expect(useAuth.getState().updatePassword('password-baru-1')).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect(h.signOut).not.toHaveBeenCalled();
+  });
+
+  it('updatePassword tells an expired session apart, and the same-password rejection', async () => {
+    h.updateUser.mockResolvedValue({ error: { message: 'Auth session missing!', status: 401 } });
+    await expect(useAuth.getState().updatePassword('password-baru-1')).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    h.updateUser.mockResolvedValue({ error: { message: 'New password should be different from the old password.', status: 422 } });
+    await expect(useAuth.getState().updatePassword('password-baru-1')).rejects.toMatchObject({ code: 'SAME_PASSWORD' });
   });
 });

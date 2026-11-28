@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { ApiRequestError, COPY, type Me } from '@acnevision/shared';
 import { api, mock, supabase } from '../lib/runtime';
+import { clearRecovery } from '../lib/recovery';
 import { setApiErrorListener } from '../lib/apiErrors';
 import { isInactiveAccountError } from '../lib/accountStatus';
 import { useScan } from './scan';
@@ -14,6 +15,8 @@ interface AuthState {
   login: (email: string, password: string) => Promise<Me>;
   register: (email: string, password: string, fullName: string) => Promise<Me | null>;
   resetPassword: (email: string) => Promise<void>;
+  /** Sets the new password for the recovery session, then ends that session so the user signs in with it. */
+  updatePassword: (password: string) => Promise<void>;
   logout: () => Promise<void>;
   /** An admin deactivated the signed-in account: end the session and leave the reason in `notice`. No-op when nobody is signed in. */
   endDeactivatedSession: () => void;
@@ -102,8 +105,24 @@ export const useAuth = create<AuthState>((set, get) => ({
   async resetPassword(email) {
     if (mock) return; // demo: pretend an email was sent
     if (!supabase) throw authError('Supabase belum dikonfigurasi.', 'INTERNAL_ERROR');
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/login` });
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
     if (error) throw authError(error.message, 'INTERNAL_ERROR');
+  },
+
+  async updatePassword(password) {
+    if (mock) return; // demo: pretend the password was changed
+    if (!supabase) throw authError('Supabase belum dikonfigurasi.', 'INTERNAL_ERROR');
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) {
+      if (/different from the old|same_password/i.test(`${error.message} ${(error as { code?: string }).code ?? ''}`)) throw authError(error.message, 'SAME_PASSWORD');
+      if (error.status === 401 || error.status === 403 || /session|jwt|expired/i.test(error.message)) throw authError(error.message, 'UNAUTHORIZED');
+      throw authError(error.message, 'INTERNAL_ERROR');
+    }
+    clearRecovery();
+    // The recovery link signed the user in. End that session so the next step is a normal sign-in with the new password.
+    await endSupabaseSession();
+    useScan.getState().reset();
+    set({ user: null });
   },
 
   async logout() {

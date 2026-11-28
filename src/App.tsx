@@ -10,7 +10,7 @@ import Scan from './pages/Scan';
 import Result from './pages/Result';
 import DetectResult from './pages/DetectResult';
 import About from './pages/About';
-import { Login, Register, ResetPassword } from './pages/Auth';
+import { ForgotPassword, Login, NewPassword, Register } from './pages/Auth';
 import { DEFAULT_AFTER_LOGIN } from './lib/redirect';
 
 const Analyze = lazy(() => import('./pages/Analyze'));
@@ -53,7 +53,9 @@ export default function App() {
             <Route path="about" element={<About />} />
             <Route path="login" element={<Login />} />
             <Route path="register" element={<Register />} />
-            <Route path="reset-password" element={<ResetPassword />} />
+            <Route path="forgot-password" element={<ForgotPassword />} />
+            {/* Public on purpose: the e-mailed link lands here with a recovery session, not a normal login */}
+            <Route path="reset-password" element={<NewPassword />} />
             <Route path="analyze" element={<RequireAuth><Analyze /></RequireAuth>} />
             <Route path="dashboard" element={<RequireAuth><UserDashboard /></RequireAuth>} />
             <Route path="history" element={<RequireAuth><History /></RequireAuth>} />

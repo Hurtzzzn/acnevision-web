@@ -69,7 +69,7 @@ export function buildDemoScans(now: Date = new Date()): DemoScan[] {
     return {
       thumb: image,
       detail: {
-        analysis_id: id, scan_id: id, is_guest: false,
+        scan_id: id, is_guest: false,
         image: { width: 300, height: 400 },
         lesions: lesionsFor(sample.lesions, 1000 + i),
         summary: { total_lesions: sample.lesions },
@@ -88,6 +88,7 @@ export function buildDemoScans(now: Date = new Date()): DemoScan[] {
         created_at: created.toISOString(),
         recommendation: null,
         conversation_id: null,
+        gradcam_url: null,
       },
     };
   });

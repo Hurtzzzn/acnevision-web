@@ -103,12 +103,28 @@ export interface ScanListItem {
   severity_confidence: number | null;
 }
 
-export interface ScanDetail extends AnalyzeResponse {
+/**
+ * What the result screen needs from an analysis. Shared by a fresh AnalyzeResponse and a saved ScanDetail, so a field
+ * that only one of them has is optional here instead of being faked on the other.
+ */
+export type ResultData = Pick<AnalyzeResponse, 'image' | 'lesions' | 'summary' | 'classification'> & {
+  timing_ms?: AnalyzeResponse['timing_ms'];
+  model_info?: AnalyzeResponse['model_info'];
+};
+
+/**
+ * A saved scan (GET /scans/{id}). It has no `analysis_id`: the analysis it came from is not what the history screen works
+ * with, so it must never be passed where an analysis id is needed. `gradcam_url` is the stored heatmap, if the backend kept one.
+ */
+export interface ScanDetail extends ResultData {
   scan_id: string;
+  is_guest?: false;
   image_url: string;
   created_at: string;
   recommendation: string | null;
   conversation_id: string | null;
+  disclaimer?: string;
+  gradcam_url?: string | null;
 }
 
 export interface UserStats {
@@ -165,12 +181,12 @@ export interface ModelStats {
     classification: ModelInfoEntry & { metrics?: Record<string, number> };
   };
   summary: {
-    requests: number; avg_total_ms: number; p95_total_ms: number;
+    requests: number; avg_detection_ms: number | null; avg_classification_ms: number | null; avg_total_ms: number | null; p95_total_ms: number;
     error_rate: number; no_lesion_rate: number; low_confidence_rate: number;
   };
   severity_distribution: { severity: Severity; scan_count: number; avg_confidence: number; low_conf_rate: number }[];
   series: {
-    period: string; avg_detection_ms: number; avg_classification_ms: number; avg_total_ms: number;
+    period: string; avg_detection_ms: number | null; avg_classification_ms: number | null; avg_total_ms: number | null;
     error_rate: number; low_confidence_rate: number; avg_confidence: number;
   }[];
 }

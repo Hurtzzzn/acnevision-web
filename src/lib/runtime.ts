@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { createApiClient, createMockBackend, type AcneApi } from '@acnevision/shared';
 import { reportApiError } from './apiErrors';
+import { isRecoveryMarked, markRecovery, readLinkHint, type RecoverySignals } from './recovery';
 
 const env = import.meta.env;
 
@@ -21,3 +22,20 @@ export const api: AcneApi = mock
       getToken: async () => (await supabase?.auth.getSession())?.data.session?.access_token ?? null,
       onError: reportApiError,
     });
+
+// Password recovery. The link's hint is read now, before Supabase cleans the URL. The listener is added right here, in the
+// same tick the client is created, because Supabase emits PASSWORD_RECOVERY once while it reads the link and never again.
+const linkHint = typeof window === 'undefined' ? null : readLinkHint(window.location.hash, window.location.search);
+supabase?.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') markRecovery(); });
+
+export const recoverySignals: RecoverySignals | null = supabase
+  ? {
+    hint: linkHint,
+    marked: isRecoveryMarked,
+    onRecovery: (callback) => {
+      const { data } = supabase.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') callback(); });
+      return () => data.subscription.unsubscribe();
+    },
+    ready: () => supabase.auth.getSession(), // resolves once initialization (reading the link) is done
+  }
+  : null;

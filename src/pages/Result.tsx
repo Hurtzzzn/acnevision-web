@@ -90,6 +90,7 @@ export default function Result() {
       <ResultView
         analysis={analysis}
         imageUrl={imageUrl}
+        gradcam={{ kind: 'analysis', analysisId: analysis.analysis_id }}
         recommendation={
           <Recommendation
             text={recommendation?.recommendation ?? null}

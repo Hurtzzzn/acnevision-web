@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { SEVERITY_META, SEVERITY_ORDER, type ModelStats } from '@acnevision/shared';
 import { api } from '../../lib/runtime';
-import { errMessage, pct } from '../../lib/errors';
+import { errMessage, fmtMs, pct } from '../../lib/errors';
 import { ErrorBox, Spinner } from '../../components/ui';
 import { useAdminRange } from './AdminLayout';
 import { Kpi } from './Dashboard';
@@ -41,15 +41,16 @@ export default function ModelMonitor() {
           )}</div>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Kpi label="Rata-rata latency" value={`${Math.round(s.avg_total_ms)} ms`} /><Kpi label="p95 latency" value={`${Math.round(s.p95_total_ms)} ms`} />
+        <Kpi label="Rata-rata latency" value={fmtMs(s.avg_total_ms)} /><Kpi label="p95 latency" value={fmtMs(s.p95_total_ms)} />
         <Kpi label="Error rate" value={pct(s.error_rate, 1)} /><Kpi label="No-lesion rate" value={pct(s.no_lesion_rate, 1)} /><Kpi label="Low-confidence rate" value={pct(s.low_confidence_rate, 1)} />
       </div>
 
       <section className="card"><h3 className="mb-3">Latency per periode (ms)</h3>
         <div className="h-72"><ResponsiveContainer><LineChart data={data.series}>
           <CartesianGrid stroke="#E2E8F0" vertical={false} /><XAxis dataKey="period" tick={{ fontSize: 12 }} /><YAxis tick={{ fontSize: 12 }} /><Tooltip /><Legend />
-          <Line dataKey="avg_detection_ms" name="Deteksi" stroke="#F97316" dot={false} strokeWidth={2} />
-          <Line dataKey="avg_classification_ms" name="Klasifikasi" stroke="#0EA5E9" dot={false} strokeWidth={2} />
+          {/* connectNulls bridges periods with no timing; the small dots keep a lone point visible when both neighbours are empty */}
+          <Line dataKey="avg_detection_ms" name="Deteksi" stroke="#F97316" connectNulls dot={{ r: 2.5 }} activeDot={{ r: 4 }} strokeWidth={2} />
+          <Line dataKey="avg_classification_ms" name="Klasifikasi" stroke="#0EA5E9" connectNulls dot={{ r: 2.5 }} activeDot={{ r: 4 }} strokeWidth={2} />
           <Line dataKey="avg_total_ms" name="Total" stroke="#2563EB" dot={false} strokeWidth={2} />
         </LineChart></ResponsiveContainer></div>
       </section>

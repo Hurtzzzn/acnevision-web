@@ -3,12 +3,13 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, Circle, Eye, EyeOff, Loader2, Lock, Mail, User, type LucideIcon } from 'lucide-react';
 import { ApiRequestError, COPY } from '@acnevision/shared';
 import { useAuth } from '../store/auth';
-import { USE_MOCK } from '../lib/runtime';
+import { recoverySignals, USE_MOCK } from '../lib/runtime';
+import { resolveRecovery } from '../lib/recovery';
 import { authPath, DEFAULT_AFTER_LOGIN, safeRedirect } from '../lib/redirect';
 import {
-  PASSWORD_MIN_LENGTH, validateEmail, validateLoginPassword, validateName, validateNewPassword,
+  PASSWORD_MIN_LENGTH, validateConfirmPassword, validateEmail, validateLoginPassword, validateName, validateNewPassword,
 } from '../lib/authForm';
-import { ErrorBox } from '../components/ui';
+import { ErrorBox, Spinner } from '../components/ui';
 import { Crescent } from '../components/home/Crescent';
 
 type Mode = 'login' | 'register';
@@ -324,7 +325,7 @@ function AuthForm({ mode, redirectTo }: { mode: Mode; redirectTo: string | null 
           hint={isRegister ? <PasswordRule met={values.password.length >= PASSWORD_MIN_LENGTH} /> : undefined}
           onChange={(v) => change('password', v)} onBlur={() => blur('password')}
           labelAside={!isRegister && (
-            <Link to="/reset-password" className="-my-2 inline-flex min-h-11 items-center rounded text-label-sm text-primary-600 hover:text-primary-700 hover:underline">
+            <Link to="/forgot-password" className="-my-2 inline-flex min-h-11 items-center rounded text-label-sm text-primary-600 hover:text-primary-700 hover:underline">
               {c.fields.forgot}
             </Link>
           )}
@@ -373,7 +374,7 @@ function AuthPage({ mode }: { mode: Mode }) {
 export function Login() { return <AuthPage mode="login" />; }
 export function Register() { return <AuthPage mode="register" />; }
 
-export function ResetPassword() {
+export function ForgotPassword() {
   const { resetPassword } = useAuth();
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | undefined>();
@@ -424,4 +425,160 @@ export function ResetPassword() {
       </p>
     </AuthCard>
   );
+}
+
+type RecoveryStatus = 'checking' | 'ready' | 'invalid';
+
+/** The screen behind the e-mailed link. `status` comes from the page below; it is a prop so each state can be rendered on its own. */
+export function NewPasswordScreen({ status, submitPassword }: {
+  status: RecoveryStatus;
+  submitPassword: (password: string) => Promise<void>;
+}) {
+  const nc = c.newPassword;
+  const navigate = useNavigate();
+  const [values, setValues] = useState({ password: '', confirm: '' });
+  const [errors, setErrors] = useState<{ password?: string; confirm?: string }>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [expired, setExpired] = useState(false); // the session ran out while the form was open
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { if (status === 'ready') passwordRef.current?.focus(); }, [status]);
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => navigate('/login', { replace: true }), 2500);
+    return () => clearTimeout(timer);
+  }, [done, navigate]);
+
+  const checkPassword = (v: string) => validateNewPassword(v) ?? undefined;
+  const checkConfirm = (password: string, v: string) => validateConfirmPassword(password, v) ?? undefined;
+
+  function changePassword(v: string) {
+    setValues((prev) => ({ ...prev, password: v }));
+    setFormError(null);
+    if (errors.password) setErrors((prev) => ({ ...prev, password: checkPassword(v) }));
+    if (errors.confirm && values.confirm) setErrors((prev) => ({ ...prev, confirm: checkConfirm(v, values.confirm) }));
+  }
+  function changeConfirm(v: string) {
+    setValues((prev) => ({ ...prev, confirm: v }));
+    setFormError(null);
+    if (errors.confirm) setErrors((prev) => ({ ...prev, confirm: checkConfirm(values.password, v) }));
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setFormError(null);
+    const next = { password: checkPassword(values.password), confirm: checkConfirm(values.password, values.confirm) };
+    setErrors(next);
+    if (next.password) { passwordRef.current?.focus(); return; }
+    if (next.confirm) { confirmRef.current?.focus(); return; }
+    setBusy(true);
+    try {
+      await submitPassword(values.password);
+      setDone(true);
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === 'UNAUTHORIZED') setExpired(true);
+      else if (err instanceof ApiRequestError && err.code === 'SAME_PASSWORD') setFormError(c.errors.passwordSame);
+      else setFormError(c.errors.generic);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (status === 'checking') {
+    return <AuthCard><div className="py-6 text-center"><Spinner label={nc.checking} /></div></AuthCard>;
+  }
+
+  if (status === 'invalid' || expired) {
+    return (
+      <AuthCard>
+        <header className="space-y-2">
+          <h1>{nc.invalidTitle}</h1>
+          <p role="alert">{nc.invalid}</p>
+        </header>
+        <Link to="/forgot-password" className="btn-primary w-full py-3 text-base">{nc.resend}</Link>
+        <p className="text-center">
+          <Link to="/login" className="font-semibold text-primary-600 hover:text-primary-700 hover:underline">{c.reset.back}</Link>
+        </p>
+      </AuthCard>
+    );
+  }
+
+  if (done) {
+    return (
+      <AuthCard>
+        <header className="space-y-2">
+          <h1>{nc.doneTitle}</h1>
+          <p role="status">{nc.done}</p>
+        </header>
+        <Link to="/login" replace className="btn-primary w-full py-3 text-base">{nc.toLogin}</Link>
+      </AuthCard>
+    );
+  }
+
+  const toggle = (
+    <button
+      type="button"
+      onClick={() => setShowPassword((s) => !s)}
+      aria-label={showPassword ? c.fields.hide : c.fields.show}
+      className="absolute right-0.5 top-1/2 flex h-[42px] w-11 -translate-y-1/2 items-center justify-center rounded-control text-ink-500 transition-colors hover:bg-tint hover:text-ink-900"
+    >
+      {showPassword ? <EyeOff className="h-[18px] w-[18px]" aria-hidden /> : <Eye className="h-[18px] w-[18px]" aria-hidden />}
+    </button>
+  );
+
+  return (
+    <AuthCard>
+      <header className="space-y-2">
+        <h1>{nc.title}</h1>
+        <p>{nc.lead}</p>
+      </header>
+
+      <form onSubmit={submit} noValidate className="space-y-2">
+        <Field
+          id="new-password" label={nc.password} icon={Lock} inputRef={passwordRef}
+          type={showPassword ? 'text' : 'password'} autoComplete="new-password"
+          placeholder={c.fields.passwordPlaceholder} value={values.password} error={errors.password}
+          hint={<PasswordRule met={values.password.length >= PASSWORD_MIN_LENGTH} />}
+          onChange={changePassword}
+          onBlur={() => { if (values.password) setErrors((prev) => ({ ...prev, password: checkPassword(values.password) })); }}
+          trailing={toggle}
+        />
+        <Field
+          id="confirm-password" label={nc.confirm} icon={Lock} inputRef={confirmRef}
+          type={showPassword ? 'text' : 'password'} autoComplete="new-password"
+          placeholder={nc.confirmPlaceholder} value={values.confirm} error={errors.confirm}
+          onChange={changeConfirm}
+          onBlur={() => { if (values.confirm) setErrors((prev) => ({ ...prev, confirm: checkConfirm(values.password, values.confirm) })); }}
+        />
+
+        {formError && <ErrorBox message={formError} />}
+
+        <button type="submit" className="btn-primary w-full py-3 text-base" disabled={busy} aria-busy={busy}>
+          <SubmitLabel busy={busy} label={nc.submit} busyLabel={nc.submitting} />
+        </button>
+      </form>
+    </AuthCard>
+  );
+}
+
+/** /reset-password: opened from the e-mailed link. Public, no login guard; the link itself is the credential. */
+export function NewPassword() {
+  const updatePassword = useAuth((s) => s.updatePassword);
+  // Demo mode has no e-mail link, so the form is simply shown.
+  const [status, setStatus] = useState<RecoveryStatus>(USE_MOCK ? 'ready' : 'checking');
+
+  useEffect(() => {
+    if (USE_MOCK) return;
+    if (!recoverySignals) { setStatus('invalid'); return; }
+    let alive = true;
+    resolveRecovery(recoverySignals).then((result) => { if (alive) setStatus(result); });
+    return () => { alive = false; };
+  }, []);
+
+  return <NewPasswordScreen status={status} submitPassword={updatePassword} />;
 }
