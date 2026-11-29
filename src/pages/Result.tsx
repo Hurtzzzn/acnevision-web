@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Bookmark, Check, FileDown } from 'lucide-react';
+import { Bookmark, Check } from 'lucide-react';
 import { COPY } from '@acnevision/shared';
 import { api } from '../lib/runtime';
 import { errMessage } from '../lib/errors';
-import { downloadPdf } from '../lib/export';
+import { useResultExport } from '../lib/useResultExport';
 import { NEW_ANALYSIS_PATH } from '../lib/redirect';
 import { isResultAvailable } from '../lib/resultCache';
 import { useAuth } from '../store/auth';
 import { useScan } from '../store/scan';
 import { useUi } from '../store/ui';
 import { ChatPanel } from '../components/ChatPanel';
+import { DownloadButtons } from '../components/DownloadButtons';
 import { Recommendation } from '../components/Recommendation';
 import { ResultView } from '../components/ResultView';
 import { Disclaimer, EmptyState } from '../components/ui';
@@ -27,7 +28,7 @@ export default function Result() {
   // Starts true while the recommendation has not arrived, so the first paint already reserves its space.
   const [recLoading, setRecLoading] = useState(() => !useScan.getState().recommendation);
   const [saving, setSaving] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const { exporting, exportPdf, exportImage } = useResultExport({ imageUrl, data: analysis, recommendation });
   const fetchedFor = useRef<string | null>(null);
 
   useEffect(() => {
@@ -69,17 +70,6 @@ export default function Result() {
     }
   }
 
-  async function exportPdf() {
-    setExporting(true);
-    try {
-      await downloadPdf(imageUrl!, analysis!);
-    } catch (e) {
-      toast(errMessage(e, R.downloadFailed), 'error');
-    } finally {
-      setExporting(false);
-    }
-  }
-
   return (
     <div className="space-y-6">
       <header className="max-w-2xl">
@@ -115,9 +105,7 @@ export default function Result() {
                   : <><Bookmark className="h-4 w-4" aria-hidden /> {saving ? R.saving : R.save}</>}
               </button>
               <Link to={NEW_ANALYSIS_PATH} className={savedScanId ? 'btn-primary' : 'btn-outline'}>{R.again}</Link>
-              <button className="inline-flex min-h-11 items-center gap-2 rounded-control px-2 text-label-md text-primary-600 hover:underline disabled:opacity-50" onClick={exportPdf} disabled={exporting}>
-                <FileDown className="h-4 w-4" aria-hidden /> {R.downloadPdf}
-              </button>
+              <DownloadButtons disabled={exporting} onPdf={exportPdf} onImage={exportImage} />
               {savedScanId && <Link to="/history" className="inline-flex min-h-11 items-center rounded-control px-2 text-label-md text-primary-600 hover:underline">{R.viewHistory}</Link>}
             </nav>
             {!savedScanId && <p className="-mt-3 text-body-sm text-ink-500">{R.saveNote}</p>}

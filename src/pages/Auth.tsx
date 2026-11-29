@@ -7,7 +7,7 @@ import { recoverySignals, USE_MOCK } from '../lib/runtime';
 import { resolveRecovery, type InvalidReason } from '../lib/recovery';
 import { authPath, DEFAULT_AFTER_LOGIN, safeRedirect } from '../lib/redirect';
 import {
-  PASSWORD_MIN_LENGTH, validateConfirmPassword, validateEmail, validateLoginPassword, validateName, validateNewPassword,
+  NAME_MAX_LENGTH, PASSWORD_MIN_LENGTH, validateConfirmPassword, validateEmail, validateLoginPassword, validateName, validateNewPassword,
 } from '../lib/authForm';
 import { ErrorBox, Spinner } from '../components/ui';
 import { Crescent } from '../components/home/Crescent';
@@ -73,6 +73,7 @@ interface FieldProps {
   type?: string;
   autoComplete?: string;
   placeholder?: string;
+  maxLength?: number;
   /** Right side of the label row, e.g. a "forgot password" link. */
   labelAside?: ReactNode;
   /** Inside the input, right edge, e.g. the show/hide button. */
@@ -81,7 +82,7 @@ interface FieldProps {
 
 /** Label tied to its input; the message line is always mounted so screen readers announce changes (aria-live). */
 function Field({
-  id, label, value, onChange, onBlur, error, hint, icon: Icon, inputRef, type = 'text', inputMode, autoComplete, placeholder, labelAside, trailing,
+  id, label, value, onChange, onBlur, error, hint, icon: Icon, inputRef, type = 'text', inputMode, autoComplete, placeholder, maxLength, labelAside, trailing,
 }: FieldProps) {
   const msgId = `${id}-msg`;
   return (
@@ -102,6 +103,7 @@ function Field({
           value={value}
           autoComplete={autoComplete}
           placeholder={placeholder}
+          maxLength={maxLength}
           onChange={(e) => onChange(e.target.value)}
           onBlur={onBlur}
           aria-invalid={error ? true : undefined}
@@ -309,7 +311,7 @@ function AuthForm({ mode, redirectTo }: { mode: Mode; redirectTo: string | null 
         {isRegister && (
           <Field
             id="name" label={c.fields.name} icon={User} inputRef={refs.name} autoComplete="name"
-            placeholder={c.fields.namePlaceholder} value={values.name} error={errors.name}
+            placeholder={c.fields.namePlaceholder} value={values.name} error={errors.name} maxLength={NAME_MAX_LENGTH}
             onChange={(v) => change('name', v)} onBlur={() => blur('name')}
           />
         )}

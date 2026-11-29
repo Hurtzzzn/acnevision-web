@@ -96,7 +96,7 @@ export function Navbar() {
                 aria-haspopup="menu"
                 aria-label={`${COPY.nav.userMenu}: ${displayName}`}
               >
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-600 text-label-md text-white" aria-hidden>
+                <span className="flex aspect-square h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-600 text-label-md text-white" aria-hidden>
                   {initialOf(displayName)}
                 </span>
                 <span className="hidden max-w-[10rem] truncate text-label-md text-ink-900 lg:inline">{displayName}</span>

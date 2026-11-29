@@ -440,7 +440,8 @@ export function createMockBackend(): { api: AcneApi; auth: MockAuth } {
       const s = c.scan_id ? scans().find((x) => x.detail.scan_id === c.scan_id) : null;
       return {
         conversation_id: id,
-        scan_summary: s ? { total_lesions: s.detail.summary.total_lesions, severity: s.detail.classification?.severity ?? null } : null,
+        // The mock only links conversations to saved scans, so a linked scan is always saved.
+        scan_summary: s ? { total_lesions: s.detail.summary.total_lesions, severity: s.detail.classification?.severity ?? null, is_saved: true, created_at: s.detail.created_at } : null,
         messages: c.messages,
       };
     },

@@ -152,9 +152,20 @@ export interface ConversationItem {
   updated_at: string;
 }
 
+/**
+ * Analysis a conversation is about. `is_saved` and `created_at` are absent from older backends: absent `is_saved` means
+ * unknown (never treat it as saved or unsaved). A conversation has a scan_id for any analysis, saved to Riwayat or not.
+ */
+export interface ConversationScanSummary {
+  total_lesions: number;
+  severity: Severity | null;
+  is_saved?: boolean;
+  created_at?: string;
+}
+
 export interface ConversationMessages {
   conversation_id: string;
-  scan_summary: { total_lesions: number; severity: Severity | null } | null;
+  scan_summary: ConversationScanSummary | null;
   messages: ChatMessage[];
 }
 

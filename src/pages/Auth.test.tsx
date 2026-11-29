@@ -12,7 +12,7 @@ vi.mock('../lib/runtime', () => ({
   api: {},
 }));
 
-import { NewPasswordScreen } from './Auth';
+import { NewPasswordScreen, Register } from './Auth';
 
 const nc = COPY.auth.newPassword;
 const render = (status: 'checking' | 'ready' | 'invalid', invalidReason?: 'expired' | 'unknown') =>
@@ -86,5 +86,12 @@ describe('validateConfirmPassword', () => {
   });
   it('accepts a match', () => {
     expect(validateConfirmPassword('rahasia123', 'rahasia123')).toBeNull();
+  });
+});
+
+describe('Register name field', () => {
+  it('stops typing at 50 characters', () => {
+    const html = renderToStaticMarkup(<StaticRouter location="/register"><Register /></StaticRouter>);
+    expect(html).toMatch(/id="name"[^>]*maxLength="50"|maxLength="50"[^>]*id="name"/);
   });
 });

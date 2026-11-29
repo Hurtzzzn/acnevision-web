@@ -1,12 +1,16 @@
 import { COPY } from '@acnevision/shared';
 
 export const PASSWORD_MIN_LENGTH = 8; // FR-AUTH-01
+/** Longest full name the forms accept. The API's own limit is not known to the frontend (see the report). */
+export const NAME_MAX_LENGTH = 50;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Each validator returns an error message, or null when the value is fine. */
 export function validateName(value: string): string | null {
-  return value.trim() ? null : COPY.auth.errors.nameRequired;
+  const v = value.trim();
+  if (!v) return COPY.auth.errors.nameRequired;
+  return v.length > NAME_MAX_LENGTH ? COPY.auth.errors.nameTooLong : null;
 }
 
 export function validateEmail(value: string): string | null {

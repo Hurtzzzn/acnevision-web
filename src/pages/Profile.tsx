@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/runtime';
 import { errMessage, fmtDate } from '../lib/errors';
 import { displayNameOf, initialOf } from '../lib/displayName';
+import { NAME_MAX_LENGTH, validateName } from '../lib/authForm';
 import { useAuth } from '../store/auth';
 import { useUi } from '../store/ui';
 
@@ -25,6 +26,8 @@ export default function Profile() {
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) return toast('Nama tidak boleh kosong.', 'error');
+    const problem = validateName(name);
+    if (problem) return toast(problem, 'error');
     setBusy(true);
     try {
       setUser(await api.updateMe({ full_name: name.trim() }));
@@ -38,14 +41,19 @@ export default function Profile() {
       <h1>Profil</h1>
       <div className="card space-y-5">
         <div className="flex items-center gap-4">
-          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-600 text-2xl font-bold text-white">
+          {/* Fixed size: a long name next to it must never squeeze the circle */}
+          <span className="flex aspect-square h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary-600 text-2xl font-bold text-white">
             {initialOf(displayNameOf(user))}
           </span>
-          <div><p className="font-semibold text-ink-900">{user.full_name?.trim() || '-'}</p><p className="text-sm">{user.email}</p></div>
+          <div className="min-w-0 flex-1">
+            <p className="line-clamp-2 break-words font-semibold text-ink-900" title={user.full_name?.trim() || undefined}>{user.full_name?.trim() || '-'}</p>
+            <p className="truncate text-sm" title={user.email}>{user.email}</p>
+          </div>
         </div>
         <form onSubmit={save} className="space-y-4">
           <div><label htmlFor="name" className="mb-1 block text-sm font-medium">Nama</label>
-            <input id="name" className="input" value={name} onChange={(e) => setName(e.target.value)} /></div>
+            <input id="name" className="input" value={name} maxLength={NAME_MAX_LENGTH} onChange={(e) => setName(e.target.value)} />
+            <p className="mt-1 text-sm">Maksimal {NAME_MAX_LENGTH} karakter.</p></div>
           <div><label htmlFor="email" className="mb-1 block text-sm font-medium">Email</label>
             <input id="email" className="input bg-slate-50" value={user.email} readOnly /></div>
           <p className="text-sm">Bergabung sejak {fmtDate(user.created_at)}</p>

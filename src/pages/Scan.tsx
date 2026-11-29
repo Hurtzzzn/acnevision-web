@@ -95,7 +95,7 @@ export default function Scan() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="card relative lg:col-span-2">
-          <PhotoInput onPick={submit} disabled={busy} defaultMode="camera" review cameraGate onModeChange={setMode} />
+          <PhotoInput onPick={submit} disabled={busy} defaultMode="camera" review cameraGate onModeChange={setMode} onStartOver={() => setError(null)} />
           {error && <div className="mt-4"><ErrorBox message={error} /></div>}
 
           <p className="mt-4 flex items-center gap-2 text-body-sm text-ink-500">

@@ -3,7 +3,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { ScanDetail } from '@acnevision/shared';
 import { api } from '../lib/runtime';
 import { errMessage, fmtDate } from '../lib/errors';
+import { savedScanRecommendation } from '../lib/pdfContent';
+import { useResultExport } from '../lib/useResultExport';
 import { useUi } from '../store/ui';
+import { DownloadButtons } from '../components/DownloadButtons';
 import { Recommendation } from '../components/Recommendation';
 import { ResultView } from '../components/ResultView';
 import { Disclaimer, ErrorBox, Modal, Spinner } from '../components/ui';
@@ -15,6 +18,13 @@ export default function HistoryDetail() {
   const [scan, setScan] = useState<ScanDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  // The recommendation comes from the saved scan itself: no call to POST /chat/recommendation, which would add a conversation.
+  const { exporting, exportPdf, exportImage } = useResultExport({
+    imageUrl: scan?.image_url,
+    data: scan,
+    recommendation: scan ? savedScanRecommendation(scan) : null,
+    date: scan ? new Date(scan.created_at) : undefined,
+  });
 
   useEffect(() => {
     if (!scanId) return;
@@ -58,7 +68,14 @@ export default function HistoryDetail() {
             <Recommendation text={scan.recommendation} loading={false} severity={scan.classification?.severity ?? null} />
           ) : undefined
         }
-        bottom={<Disclaimer variant="box" />}
+        bottom={
+          <>
+            <Disclaimer variant="box" />
+            <div className="flex flex-wrap items-center gap-3">
+              <DownloadButtons disabled={exporting} onPdf={exportPdf} onImage={exportImage} />
+            </div>
+          </>
+        }
       />
 
       {confirm && (

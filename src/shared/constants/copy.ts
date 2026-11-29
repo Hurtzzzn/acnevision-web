@@ -98,6 +98,9 @@ export const COPY = {
     saveFailed: 'Gagal menyimpan hasil.',
     downloadPdf: 'Unduh PDF',
     downloadFailed: 'Gagal membuat file PDF.',
+    downloadImage: 'Unduh gambar',
+    downloadImageFailed: 'Gagal membuat gambar unduhan.',
+    pdfWithoutRecommendation: 'PDF diunduh tanpa rekomendasi perawatan, karena rekomendasinya belum tersedia.',
     again: 'Analisis Lagi',
     viewHistory: 'Lihat Riwayat',
     nextLabel: 'Langkah berikutnya',
@@ -181,6 +184,9 @@ export const COPY = {
       groups: { today: 'Hari ini', yesterday: 'Kemarin', older: 'Lebih lama' },
       chip: {
         none: 'Belum ada analisis yang dibahas',
+        unsaved: 'Analisis belum disimpan',
+        savedNoDate: 'Analisis tersimpan',
+        unknownSaved: 'Analisis',
         noAcne: 'Tidak ada jerawat terdeteksi',
         change: 'Ganti',
         changeLabel: 'Ganti analisis yang dibahas',
@@ -588,6 +594,7 @@ export const COPY = {
     },
     errors: {
       nameRequired: 'Isi nama lengkapmu dulu.',
+      nameTooLong: 'Nama maksimal 50 karakter.',
       emailRequired: 'Isi alamat emailmu.',
       emailInvalid: 'Format email belum benar. Contoh: nama@email.com',
       passwordRequired: 'Isi kata sandimu.',

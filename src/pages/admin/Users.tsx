@@ -62,7 +62,7 @@ export default function Users() {
                 const self = u.id === me?.id;
                 return (
                   <tr key={u.id}>
-                    <td className="px-4 py-3">{u.full_name ?? '-'}</td><td className="px-4 py-3">{u.email}</td>
+                    <td className="max-w-[14rem] truncate px-4 py-3" title={u.full_name ?? undefined}>{u.full_name ?? '-'}</td><td className="px-4 py-3">{u.email}</td>
                     <td className="px-4 py-3">{u.role}</td>
                     <td className="px-4 py-3"><span className={`badge ${u.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>{u.status === 'active' ? 'Aktif' : 'Nonaktif'}</span></td>
                     <td className="whitespace-nowrap px-4 py-3">{fmtDate(u.created_at)}</td>

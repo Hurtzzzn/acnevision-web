@@ -50,6 +50,8 @@ interface PhotoInputProps {
   cameraGate?: boolean;
   /** Reports the tab that is showing, so the page around the input can adapt. */
   onModeChange?: (mode: PhotoMethod) => void;
+  /** The user starts over: "Ulangi", another tab, or a new file. The page can drop messages about the previous attempt. */
+  onStartOver?: () => void;
 }
 
 interface Picked { file: File; method: PhotoMethod; url: string }
@@ -57,7 +59,7 @@ interface Picked { file: File; method: PhotoMethod; url: string }
 /** Shared camera + upload photo source (guest /scan and logged-in /analyze). Picking a photo never sends it anywhere. */
 export function PhotoInput({
   onPick, disabled = false, defaultMode = 'camera',
-  review = false, cameraGate = false, onModeChange,
+  review = false, cameraGate = false, onModeChange, onStartOver,
 }: PhotoInputProps) {
   const [mode, setMode] = useState<PhotoMethod>(defaultMode);
   const [camError, setCamError] = useState(false);
@@ -88,6 +90,7 @@ export function PhotoInput({
   useEffect(() => () => { if (picked) URL.revokeObjectURL(picked.url); }, [picked]);
 
   function pick(file: File, method: PhotoMethod) {
+    onStartOver?.(); // a new file makes any message about the previous one stale, whether or not this file turns out valid
     const problem = validatePhoto(file);
     if (problem) { setError(COPY.scan[problem]); return; }
     setError(null);
@@ -146,7 +149,7 @@ export function PhotoInput({
         </FrameStage>
         <FrameAction>
           <div className="grid h-full w-full grid-cols-2 gap-3">
-            <button className="btn-outline h-full" onClick={() => setPicked(null)} disabled={disabled}>{COPY.scan.review.retake}</button>
+            <button className="btn-outline h-full" onClick={() => { setError(null); onStartOver?.(); setPicked(null); }} disabled={disabled}>{COPY.scan.review.retake}</button>
             <button className="btn-primary h-full" onClick={() => onPick(picked.file, picked.method)} disabled={disabled}>{COPY.scan.review.use}</button>
           </div>
         </FrameAction>
@@ -173,7 +176,7 @@ export function PhotoInput({
               <button
                 key={m} id={`${uid}-tab-${m}`} role="tab" aria-selected={selected} aria-controls={panelId} tabIndex={selected ? 0 : -1}
                 className={`relative z-10 inline-flex h-full items-center justify-center gap-2 rounded-control px-3.5 text-sm font-semibold transition-[color,transform] duration-200 ease-out disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:scale-[0.97] ${selected ? 'text-ink-900' : 'text-ink-600 hover:text-ink-900'}`}
-                onClick={() => { setError(null); setMode(m); }}
+                onClick={() => { setError(null); onStartOver?.(); setMode(m); }}
                 disabled={disabled}
               >
                 <Icon className="h-4 w-4" aria-hidden /> {m === 'camera' ? COPY.scan.tabCamera : COPY.scan.tabUpload}

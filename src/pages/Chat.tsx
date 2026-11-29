@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, List, Plus, Trash2 } from 'lucide-react';
-import { COPY, SEVERITY_META, type ChatMessage, type ConversationItem, type ScanListItem, type Severity } from '@acnevision/shared';
+import { COPY, SEVERITY_META, type ChatMessage, type ConversationItem, type ConversationScanSummary, type ScanListItem } from '@acnevision/shared';
 import { api } from '../lib/runtime';
 import { errMessage, fmtDate } from '../lib/errors';
-import { conversationTitle, groupByDay } from '../lib/chatList';
+import { buildChipContext, conversationTitle, groupByDay, scanChipTitle, type ChipContext } from '../lib/chatList';
 import { useScrollLock } from '../lib/useScrollLock';
 import { useUi } from '../store/ui';
 import { Bubble, Composer, TypingDots } from '../components/ChatPanel';
@@ -13,8 +13,6 @@ const T = COPY.chat.page;
 
 /** A message as shown in this page: `key` stays stable when an optimistic message is replaced by the server's. */
 type Msg = ChatMessage & { key: string; animate?: boolean; failed?: boolean };
-
-interface ScanContext { date?: string; severity: Severity | null; total: number }
 
 const fromServer = (m: ChatMessage): Msg => ({ ...m, key: m.id });
 const tempId = () => `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -33,7 +31,7 @@ function useViewportHeight() {
 }
 
 function ScanChip({ ctx, scans, canChange, onPick }: {
-  ctx: ScanContext | null; scans: ScanListItem[]; canChange: boolean; onPick: (scanId: string | null) => void;
+  ctx: ChipContext | null; scans: ScanListItem[]; canChange: boolean; onPick: (scanId: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -54,7 +52,7 @@ function ScanChip({ ctx, scans, canChange, onPick }: {
         <span className="inline-flex min-w-0 items-center gap-2 rounded-full bg-tint px-3 py-1.5">
           {ctx ? (
             <>
-              <span className="truncate">{ctx.date ? T.chip.scanOn(ctx.date) : T.chip.none}</span>
+              <span className="truncate">{scanChipTitle(ctx)}</span>
               {ctx.total === 0 ? (
                 <span className="shrink-0 text-ink-500">· {T.chip.noAcne}</span>
               ) : (
@@ -100,7 +98,7 @@ export default function Chat() {
   const [scans, setScans] = useState<ScanListItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
-  const [summary, setSummary] = useState<{ total_lesions: number; severity: Severity | null } | null>(null);
+  const [summary, setSummary] = useState<ConversationScanSummary | null>(null);
   const [loadingThread, setLoadingThread] = useState(false);
   const [draftScanId, setDraftScanId] = useState<string | null | undefined>(undefined);
   const [input, setInput] = useState('');
@@ -207,10 +205,7 @@ export default function Chat() {
   // Which analysis the chip describes: the picked one for a new chat, the linked one for an existing chat.
   const activeConv = list?.find((c) => c.conversation_id === activeId) ?? null;
   const scanId = activeId ? activeConv?.scan_id ?? null : draftScanId === undefined ? scans[0]?.scan_id ?? null : draftScanId;
-  const scan = scans.find((s) => s.scan_id === scanId);
-  const ctx: ScanContext | null = scan
-    ? { date: fmtDate(scan.created_at), severity: scan.severity, total: scan.total_lesions }
-    : activeId && summary ? { severity: summary.severity, total: summary.total_lesions } : null;
+  const ctx = buildChipContext({ existingChat: !!activeId, scanId, scans, summary, formatDate: fmtDate });
 
   const groups = groupByDay(list ?? []);
   const isEmpty = !activeId && messages.length === 0;

@@ -60,7 +60,7 @@ export default function AdminLayout() {
             </div>
           )}
           <div className="ml-auto flex items-center gap-3 text-sm">
-            <span>{user ? displayNameOf(user) : ''}</span>
+            <span className="max-w-[12rem] truncate">{user ? displayNameOf(user) : ''}</span>
             <button className="btn-outline px-3 py-1.5" onClick={async () => { await logout(); navigate('/'); }}>Keluar</button>
           </div>
         </header>

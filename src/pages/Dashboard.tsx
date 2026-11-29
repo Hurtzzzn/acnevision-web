@@ -212,7 +212,7 @@ export default function Dashboard() {
     <div className="space-y-6 md:space-y-8">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-display-sm">{C[greetingKey(new Date().getHours())]}, {name}</h1>
+          <h1 className="break-words text-display-sm">{C[greetingKey(new Date().getHours())]}, {name}</h1>
           {stats && <p className="mt-2 max-w-xl text-body-lg">{isEmpty ? C.emptyGreeting : C.welcomeBack}</p>}
         </div>
         {stats && !isEmpty && (
