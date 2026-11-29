@@ -4,6 +4,7 @@ export const COPY = {
   disclaimer:
     'Hasil ini merupakan analisis AI dan bukan diagnosis medis. Konsultasikan ke dokter kulit untuk penanganan yang tepat.',
   disclaimerTitle: 'Catatan Penting',
+  common: { loading: 'Memuat...' },
   nav: {
     home: 'Beranda',
     liveDetection: 'Deteksi Langsung',
@@ -380,7 +381,7 @@ export const COPY = {
     principlesTitle: 'Yang kami pegang',
     principles: [
       { title: 'Jujur di atas meyakinkan', text: 'Kami memilih menulis apa adanya daripada terdengar pasti. Kalau AI kurang yakin pada sebuah jerawat, kotaknya diberi garis putus-putus, bukan disembunyikan.' },
-      { title: 'Fotomu urusanmu', text: 'Kalau kamu belum masuk, fotomu tidak disimpan. Panduan posisi wajah saat memotret berjalan di perangkatmu.' },
+      { title: 'Fotomu urusanmu', text: 'Kalau kamu belum masuk, fotomu tidak disimpan. Panduan posisi wajah saat memotret berjalan di perangkatmu. Pustaka panduan dari Google mengirim data teknis kecil, bukan foto atau wajahmu.' },
       { title: 'Deteksi dulu, tanpa harus daftar', text: 'Lokasi dan jumlah jerawat bisa kamu lihat tanpa akun. Akun baru perlu kalau kamu ingin tingkat keparahan dari AI, riwayat, dan tanya jawab.' },
     ],
     buildTitle: 'Cara dibuat',
@@ -430,6 +431,8 @@ export const COPY = {
       hint: 'Dekatkan wajah sampai pipi dan dahi memenuhi layar',
       // The photo is only taken when the face is close and near the middle. These three block the Ambil Foto button, ranked in this
       // order when several apply; the status pill on the camera and the screen-reader description of the button use these exact words.
+      // No face yet is not a mistake of the user: the oval stays white and the words only point at the camera.
+      noFace: 'Arahkan wajahmu ke kamera',
       outOfFrame: 'Geser wajahmu ke dalam bingkai',
       tooFar: 'Dekatkan wajah sampai pipi dan dahi memenuhi layar',
       offCenter: 'Geser wajahmu ke tengah bingkai',
@@ -453,7 +456,7 @@ export const COPY = {
     loading: 'Memuat...',
     cameraStart: {
       title: 'Kamera hanya dipakai untuk mengambil fotomu',
-      body: 'Panduan posisi berjalan di perangkatmu, tanpa mengirim gambar. Izin kamera baru diminta saat kamu menekan tombol di bawah.',
+      body: 'Panduan posisi berjalan di perangkatmu dan tidak mengirim gambar. Pustaka panduan dari Google hanya mengirim data teknis kecil tentang pemakaian, seperti versi pustaka dan kinerja, bukan foto atau wajahmu. Izin kamera baru diminta saat kamu menekan tombol di bawah.',
       open: 'Buka kamera',
     },
     review: {
@@ -465,6 +468,10 @@ export const COPY = {
     tipsTitle: 'Tips untuk hasil terbaik',
     cameraDenied:
       'Kamera belum bisa dipakai. Izinkan kamera lewat ikon gembok di sebelah alamat situs, lalu tekan Coba lagi. Kamu juga bisa memakai foto dari galeri.',
+    // The camera could not start for a reason other than permission (cameraDenied covers a refusal). Each ends with the way out.
+    cameraBusy: 'Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu, lalu tekan Coba lagi, atau unggah foto.',
+    cameraNotFound: 'Kamera tidak ditemukan di perangkat ini. Sambungkan kamera lalu tekan Coba lagi, atau unggah foto.',
+    cameraFailed: 'Kamera belum bisa dibuka. Tekan Coba lagi, atau unggah foto.',
     retry: 'Coba lagi',
     captureFailed: 'Gagal mengambil gambar dari kamera. Coba lagi.',
     invalidType: 'File harus berupa gambar JPEG, PNG, atau WEBP.',

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, Menu, X } from 'lucide-react';
@@ -8,7 +8,7 @@ import { useScrollLock } from '../lib/useScrollLock';
 import { displayNameOf, initialOf } from '../lib/displayName';
 import { DEFAULT_AFTER_LOGIN, NEW_ANALYSIS_PATH } from '../lib/redirect';
 import { LoginPromptModal } from './LoginPromptModal';
-import { Logo, Toasts } from './ui';
+import { Logo, Spinner, Toasts } from './ui';
 
 /** `match` lists the route prefixes that belong to the item (default: its own `to`), so follow-up and child pages keep it active. */
 interface NavItem { to: string; label: string; match?: string[] }
@@ -225,7 +225,11 @@ export function Layout() {
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar />
-      <main className="mx-auto w-full max-w-container flex-1 px-gutter-sm py-8 md:px-margin-md xl:px-margin"><Outlet /></main>
+      <main className="mx-auto w-full max-w-container flex-1 px-gutter-sm py-8 md:px-margin-md xl:px-margin">
+        {/* Here, not around the whole app: while a page chunk loads, the navbar and footer stay put. The fallback is tall enough
+            to keep the footer below the fold, so the page arriving does not push it down in view. */}
+        <Suspense fallback={<div className="min-h-[70vh] p-12 text-center"><Spinner label={COPY.common.loading} /></div>}><Outlet /></Suspense>
+      </main>
       <Footer />
       <LoginPromptModal />
       <Toasts />

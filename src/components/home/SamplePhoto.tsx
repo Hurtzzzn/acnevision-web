@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { DEMO_BOX_SIZE, DEMO_LESIONS, lesionsInZoom, zoomPoint, type LabelSide, type Zoom } from '../../lib/demoLesions';
+import { HERO_SIZES, imageLoading } from '../../lib/heroImage';
 import { HeatLayer } from './HeatLayer';
 import hero640 from '../../assets/images/heroine-640.webp';
 import hero960 from '../../assets/images/heroine-960.webp';
@@ -8,11 +9,13 @@ import hero960 from '../../assets/images/heroine-960.webp';
 const PHOTO_RATIO = 1158 / 1145;
 
 /** The sample photo, square, with soft side and bottom edges. Overlays go in as children and share the photo's coordinates. */
-export function SamplePhoto({ alt = '', className = '', imgClassName = '', imgStyle, children }: {
+export function SamplePhoto({ alt = '', className = '', imgClassName = '', imgStyle, priority = false, children }: {
   alt?: string;
   className?: string;
   imgClassName?: string;
   imgStyle?: CSSProperties;
+  /** The photo is the largest thing above the fold (LCP): load it first. Leave off for any photo further down, which then loads lazily. */
+  priority?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -20,11 +23,11 @@ export function SamplePhoto({ alt = '', className = '', imgClassName = '', imgSt
       <img
         src={hero640}
         srcSet={`${hero640} 640w, ${hero960} 960w`}
-        sizes="(min-width: 768px) 28rem, 90vw"
+        sizes={HERO_SIZES}
         alt={alt}
         width={640}
         height={647}
-        loading="eager"
+        {...imageLoading(priority)}
         decoding="async"
         className={`photo-fade absolute inset-0 h-full w-full ${imgClassName}`}
         style={imgStyle}

@@ -1,4 +1,4 @@
-import { jsPDF } from 'jspdf';
+import type { jsPDF } from 'jspdf';
 import { COPY, type RecommendationResponse, type ResultData } from '@acnevision/shared';
 import { buildRecommendationSection, buildSummaryRows } from './pdfContent';
 
@@ -111,6 +111,8 @@ export async function downloadPdf(
   recommendation?: Pick<RecommendationResponse, 'recommendation' | 'is_fallback'> | null,
   date: Date = new Date(),
 ) {
+  // Loaded on the first PDF download, not with the page: jsPDF is about a third of a megabyte and most visits never need it.
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const c = await renderAnnotatedCanvas(src, analysis);
   let y = 18;

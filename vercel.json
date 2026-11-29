@@ -1,3 +1,19 @@
 {
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "connect-src 'self' https://qshgtgvxsarevjvkvnjp.supabase.co wss://qshgtgvxsarevjvkvnjp.supabase.co https://demure-tangled-bodhi.ngrok-free.dev"
+        }
+      ]
+    }
+  ]
 }

@@ -37,7 +37,7 @@ export function HeroVisual() {
       <div className="relative">
         <Crescent />
 
-        <SamplePhoto alt={COPY.home.heroAlt} imgClassName="enter-hero-img" imgStyle={{ animationDelay: '120ms' }}>
+        <SamplePhoto priority alt={COPY.home.heroAlt} imgClassName="enter-hero-img" imgStyle={{ animationDelay: '120ms' }}>
           <SampleBoxes animated baseDelay={900} />
 
           <div aria-hidden>

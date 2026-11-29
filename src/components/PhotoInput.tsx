@@ -4,6 +4,7 @@ import { Camera, ImageUp, Info, RefreshCw, ScanFace } from 'lucide-react';
 import { COPY } from '@acnevision/shared';
 import { validatePhoto } from '../lib/photo';
 import { frameToBlob, visibleCropRect } from '../lib/capture';
+import { cameraErrorMessage } from '../lib/cameraError';
 import { captureControl, INITIAL_GUIDE_STATE, isBlockingAdvice, OVAL_HEIGHT_PERCENT, type GuideState } from '../lib/faceGuide';
 import { useDelayedTrue } from '../lib/useDelayedTrue';
 import { FaceGuide } from './FaceGuide';
@@ -62,7 +63,8 @@ export function PhotoInput({
   review = false, cameraGate = false, onModeChange, onStartOver,
 }: PhotoInputProps) {
   const [mode, setMode] = useState<PhotoMethod>(defaultMode);
-  const [camError, setCamError] = useState(false);
+  // Why the camera could not start, in words (see cameraErrorMessage); null while it works. "Coba lagi" clears it.
+  const [camError, setCamError] = useState<string | null>(null);
   const [camReady, setCamReady] = useState(false);
   // Bumped by "Coba lagi" so the camera asks for access again without reloading the page.
   const [camKey, setCamKey] = useState(0);
@@ -119,7 +121,7 @@ export function PhotoInput({
 
   function retryCamera() {
     setError(null);
-    setCamError(false);
+    setCamError(null);
     setCamReady(false);
     setCamKey((k) => k + 1);
   }
@@ -197,7 +199,7 @@ export function PhotoInput({
           ) : active === 'camera' && camError ? (
             <p role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-5 text-center text-body-md text-ink-600">
               <Info className="h-9 w-9 text-primary-600" aria-hidden />
-              <span className="max-w-sm">{COPY.scan.cameraDenied}</span>
+              <span className="max-w-sm">{camError}</span>
             </p>
           ) : active === 'camera' ? (
             <>
@@ -205,7 +207,7 @@ export function PhotoInput({
                 key={camKey} ref={cam} audio={false} mirrored screenshotFormat="image/jpeg" screenshotQuality={0.95}
                 videoConstraints={{ facingMode: 'user', width: { ideal: portrait ? 1080 : 1920 }, height: { ideal: portrait ? 1920 : 1080 } }}
                 onUserMedia={() => setCamReady(true)}
-                onUserMediaError={() => setCamError(true)}
+                onUserMediaError={(e) => setCamError(cameraErrorMessage(e))}
                 className="absolute inset-0 block h-full w-full object-cover"
               />
               {!camReady && (

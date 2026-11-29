@@ -88,12 +88,14 @@ const face = (dxShare = 0, dyShare = 0, heightShare = 0.9) =>
   cloud(oval.cx + dxShare * ovalW, oval.cy + dyShare * ovalH, ovalW * heightShare, ovalH * heightShare);
 
 const G = COPY.scan.guide;
+const NO_FACE = 'Arahkan wajahmu ke kamera';
 const OUT_OF_FRAME = 'Geser wajahmu ke dalam bingkai';
 const TOO_FAR = 'Dekatkan wajah sampai pipi dan dahi memenuhi layar';
 const OFF_CENTER = 'Geser wajahmu ke tengah bingkai';
 
 describe('the words (exactly as the product asked for them)', () => {
   it('has one message for each blocking problem, and the warning', () => {
+    expect(G.noFace).toBe(NO_FACE);
     expect(G.outOfFrame).toBe(OUT_OF_FRAME);
     expect(G.tooFar).toBe(TOO_FAR);
     expect(G.offCenter).toBe(OFF_CENTER);
@@ -122,8 +124,8 @@ describe('face guide position: the photo needs a face that is close and near the
     it('blocks when there is no face', () => {
       const c = checkPosition([], W, H);
       expect(c.state).toBe('bad');
-      expect(c.problem).toBe('outOfFrame');
-      expect(c.hint).toBe(OUT_OF_FRAME);
+      expect(c.problem).toBe('noFace');
+      expect(c.hint).toBe(NO_FACE);
     });
 
     it('blocks when most landmarks are outside the frame', () => {
@@ -206,7 +208,7 @@ describe('face guide position: the photo needs a face that is close and near the
   });
 
   describe('the order when several apply: (a), then (b), then (c)', () => {
-    it('a missing face wins over everything', () => expect(checkPosition([], W, H).problem).toBe('outOfFrame'));
+    it('a missing face wins over everything', () => expect(checkPosition([], W, H).problem).toBe('noFace'));
 
     it('mostly out of the frame wins over small and off-center', () => {
       const c = checkPosition(cloud(900, 300, 100, 100), W, H); // small, far to the side, and outside the frame
@@ -253,7 +255,7 @@ describe('the one verdict: advice, tone and words', () => {
   });
 
   it('is never green for a face that is far or off-center, even with good light', () => {
-    for (const position of [checkPosition(face(0, 0, 0.4), W, H), checkPosition(face(0.4), W, H), NO_FACE_CHECKS.position]) {
+    for (const position of [checkPosition(face(0, 0, 0.4), W, H), checkPosition(face(0.4), W, H), checkPosition(cloud(900, 300, 400, 450), W, H)]) {
       const v = guideVerdict({ ...fits, position });
       expect(v.tone).toBe('bad');
       expect(isBlockingAdvice(v.advice)).toBe(true);
@@ -267,8 +269,8 @@ describe('the one verdict: advice, tone and words', () => {
     }
   });
 
-  it('tells which advice blocks the button: the three position problems, and nothing else', () => {
-    expect(['outOfFrame', 'tooFar', 'offCenter'].every((a) => isBlockingAdvice(a as CaptureAdvice))).toBe(true);
+  it('tells which advice blocks the button: the four position problems (no face among them), and nothing else', () => {
+    expect(['noFace', 'outOfFrame', 'tooFar', 'offCenter'].every((a) => isBlockingAdvice(a as CaptureAdvice))).toBe(true);
     expect(isBlockingAdvice('caution')).toBe(false);
     expect(isBlockingAdvice('ready')).toBe(false);
   });
@@ -278,25 +280,25 @@ describe('the guide not running leaves the camera working as before', () => {
   it('gives no blocking advice while the model loads, or when it failed or is unsupported', () => {
     expect(guideAdvice('loading', NO_FACE_CHECKS)).toBe('ready');
     expect(guideAdvice('unavailable', NO_FACE_CHECKS)).toBe('ready');
-    expect(guideAdvice('ready', NO_FACE_CHECKS)).toBe('outOfFrame');
+    expect(guideAdvice('ready', NO_FACE_CHECKS)).toBe('noFace');
     expect(INITIAL_GUIDE_STATE).toEqual({ status: 'loading', advice: 'ready', message: '' });
   });
 
   it('reports the words for every state, and nothing when the guide cannot run', () => {
     expect(guideMessage('unavailable', NO_FACE_CHECKS)).toEqual({ tone: 'neutral', text: '' });
     expect(guideMessage('loading', NO_FACE_CHECKS)).toEqual({ tone: 'neutral', text: G.loading });
-    expect(guideMessage('ready', NO_FACE_CHECKS).text).toBe(OUT_OF_FRAME);
+    expect(guideMessage('ready', NO_FACE_CHECKS)).toEqual({ tone: 'neutral', text: NO_FACE });
   });
 });
 
 describe('capture button control', () => {
   const on = { camReady: true, disabled: false };
 
-  it.each(['outOfFrame', 'tooFar', 'offCenter'] as const)('blocks for %s once it has lasted: unavailable to press, but still focusable (aria-disabled)', (advice) => {
+  it.each(['noFace', 'outOfFrame', 'tooFar', 'offCenter'] as const)('blocks for %s once it has lasted: unavailable to press, but still focusable (aria-disabled)', (advice) => {
     expect(captureControl(advice, { ...on, blockHeld: true })).toEqual({ disabled: false, blocked: true, canCapture: false });
   });
 
-  it.each(['outOfFrame', 'tooFar', 'offCenter'] as const)('does not block for %s until it has lasted (the short delay against flicker)', (advice) => {
+  it.each(['noFace', 'outOfFrame', 'tooFar', 'offCenter'] as const)('does not block for %s until it has lasted (the short delay against flicker)', (advice) => {
     expect(captureControl(advice, { ...on, blockHeld: false })).toEqual({ disabled: false, blocked: false, canCapture: true });
   });
 
@@ -338,14 +340,14 @@ describe('message priority: (a), then (b), then (c), then "kurang akurat", then 
     }))));
 
   it.each(combos)('ranks the advice in the stated order ($name)', ({ p, checks }) => {
-    const expected = ({ noFace: 'outOfFrame', outOfFrame: 'outOfFrame', tooFar: 'tooFar', offCenter: 'offCenter' } as Record<string, string>)[p]
+    const expected = ({ noFace: 'noFace', outOfFrame: 'outOfFrame', tooFar: 'tooFar', offCenter: 'offCenter' } as Record<string, string>)[p]
       ?? (checks.lighting.state === 'bad' || checks.gaze.state === 'bad' ? 'caution' : 'ready');
     expect(captureAdvice(checks)).toBe(expected);
   });
 
   it.each(combos)('has a pill whose words match the advice ($name)', ({ checks }) => {
     const v = guideVerdict(checks);
-    if (isBlockingAdvice(v.advice)) expect(v.text).toBe({ outOfFrame: OUT_OF_FRAME, tooFar: TOO_FAR, offCenter: OFF_CENTER }[v.advice]);
+    if (isBlockingAdvice(v.advice)) expect(v.text).toBe({ noFace: NO_FACE, outOfFrame: OUT_OF_FRAME, tooFar: TOO_FAR, offCenter: OFF_CENTER }[v.advice]);
     else if (v.advice === 'caution') expect(v.text.startsWith(`${G.cautionNote}. `)).toBe(true);
     else expect([G.allGood, G.hint]).toContain(v.text);
   });
@@ -427,7 +429,7 @@ describe('position hysteresis (the button does not switch on and off on a thresh
   it('forgets the verdict when the face is lost, or on reset', () => {
     const checker = createPositionChecker();
     expect(checker.check(face(0.25), W, H).problem).toBe('offCenter');
-    expect(checker.check([], W, H).problem).toBe('outOfFrame');
+    expect(checker.check([], W, H).problem).toBe('noFace');
     expect(checker.check(face(0.2), W, H).state).toBe('ok'); // fresh: 0.20 is under the limit
     checker.check(face(0.25), W, H);
     checker.reset();
@@ -490,5 +492,53 @@ describe('allOk', () => {
   it('needs all three checks green', () => {
     expect(allOk(IDLE_CHECKS)).toBe(false);
     expect(allOk({ lighting: { state: 'ok' }, position: { state: 'ok' }, gaze: { state: 'ok' } })).toBe(true);
+  });
+});
+
+describe('no face yet is its own state (BUG-007), apart from a face in the wrong place', () => {
+  const fits: GuideChecks = { lighting: { state: 'ok' }, position: { state: 'ok' }, gaze: { state: 'ok' } };
+
+  it('says "Arahkan wajahmu ke kamera" with a neutral tone, which is the white oval, not the amber "bad" one', () => {
+    expect(guideVerdict(NO_FACE_CHECKS)).toEqual({ advice: 'noFace', tone: 'neutral', text: 'Arahkan wajahmu ke kamera' });
+    expect(guideMessage('ready', NO_FACE_CHECKS)).toEqual({ tone: 'neutral', text: 'Arahkan wajahmu ke kamera' });
+  });
+
+  it('is told apart from a face that is seen but badly placed: those keep their amber tone and their own words', () => {
+    const placed = {
+      outOfFrame: checkPosition(cloud(900, 300, 400, 450), W, H),
+      tooFar: checkPosition(face(0, 0, 0.4), W, H),
+      offCenter: checkPosition(face(0.4), W, H),
+    };
+    for (const [advice, position] of Object.entries(placed)) {
+      const v = guideVerdict({ ...fits, position });
+      expect(v.advice).toBe(advice);
+      expect(v.tone).toBe('bad');
+      expect(v.text).not.toBe('Arahkan wajahmu ke kamera');
+    }
+    expect(guideVerdict({ ...fits, position: placed.outOfFrame }).text).toBe('Geser wajahmu ke dalam bingkai');
+  });
+
+  it('only an empty landmark list is "no face": even one landmark means a face was seen', () => {
+    expect(checkPosition([], W, H).problem).toBe('noFace');
+    expect(checkPosition([{ x: -50, y: -50 }], W, H).problem).toBe('outOfFrame');
+  });
+
+  it('does not let light or head angle change it: no face, no warning about them', () => {
+    const dark = { state: 'bad' as const, hint: G.lightingDark };
+    expect(guideVerdict({ lighting: dark, position: NO_FACE_CHECKS.position, gaze: { state: 'bad', hint: G.gazeBad } }).advice).toBe('noFace');
+  });
+
+  it('keeps the capture button as it was: held back (once the delay passed) while there is no face, free while the guide is not running', () => {
+    expect(isBlockingAdvice('noFace')).toBe(true);
+    expect(captureControl('noFace', { camReady: true, disabled: false, blockHeld: true })).toEqual({ disabled: false, blocked: true, canCapture: false });
+    expect(captureControl('noFace', { camReady: true, disabled: false, blockHeld: false })).toEqual({ disabled: false, blocked: false, canCapture: true });
+    expect(guideAdvice('loading', NO_FACE_CHECKS)).toBe('ready');
+    expect(guideAdvice('unavailable', NO_FACE_CHECKS)).toBe('ready');
+  });
+
+  it('goes back to the normal verdict as soon as a face is seen', () => {
+    const checker = createPositionChecker();
+    expect(checker.check([], W, H).problem).toBe('noFace');
+    expect(checker.check(face(), W, H).state).toBe('ok');
   });
 });

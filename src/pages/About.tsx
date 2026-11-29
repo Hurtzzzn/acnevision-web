@@ -38,7 +38,7 @@ export default function About() {
         </div>
         <div className="relative mx-auto w-full max-w-[20rem] sm:max-w-[24rem] md:max-w-none">
           <Crescent />
-          <SamplePhoto alt={c.photoAlt} imgClassName="enter-hero-img" imgStyle={{ animationDelay: '120ms' }}>
+          <SamplePhoto priority alt={c.photoAlt} imgClassName="enter-hero-img" imgStyle={{ animationDelay: '120ms' }}>
             <SampleBoxes animated baseDelay={700} />
           </SamplePhoto>
         </div>

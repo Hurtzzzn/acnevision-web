@@ -11,11 +11,13 @@ export type CheckState = 'ok' | 'bad' | 'idle';
 /**
  * What is wrong with the position. Each one blocks the photo (a face that is far or off to the side has proven not to get its
  * lesions detected), and they are ranked in this order when several apply:
- * - `outOfFrame`: no face, or more than `MAX_OUTSIDE_SHARE` of its landmarks outside the frame.
+ * - `noFace`: no face seen at all (lens covered, nobody in front of the camera). Not a position mistake, so it is worded and
+ *   colored as an invitation (white oval) instead of a correction; the photo is still held back until a face shows up.
+ * - `outOfFrame`: a face is seen, but more than `MAX_OUTSIDE_SHARE` of its landmarks are outside the frame.
  * - `tooFar`: the face is shorter than `MIN_FACE_HEIGHT_SHARE` of the oval's height.
  * - `offCenter`: the middle of the face is further than `MAX_CENTER_OFFSET_SHARE` from the middle of the oval.
  */
-export type PositionProblem = 'outOfFrame' | 'tooFar' | 'offCenter';
+export type PositionProblem = 'noFace' | 'outOfFrame' | 'tooFar' | 'offCenter';
 
 /** `hint` is the specific advice for light and head angle; a position check sets `problem` instead (its words come from the problem). */
 export interface Check { state: CheckState; hint?: string; problem?: PositionProblem }
@@ -24,11 +26,11 @@ export interface GuideChecks { lighting: Check; position: Check; gaze: Check }
 const G = COPY.scan.guide;
 
 /** The words for each position problem: the status pill on the camera and the screen-reader note under it both use exactly these. */
-const PROBLEM_TEXT: Record<PositionProblem, string> = { outOfFrame: G.outOfFrame, tooFar: G.tooFar, offCenter: G.offCenter };
+const PROBLEM_TEXT: Record<PositionProblem, string> = { noFace: G.noFace, outOfFrame: G.outOfFrame, tooFar: G.tooFar, offCenter: G.offCenter };
 
 export const IDLE_CHECKS: GuideChecks = { lighting: { state: 'idle' }, position: { state: 'idle' }, gaze: { state: 'idle' } };
 export const NO_FACE_CHECKS: GuideChecks = {
-  lighting: { state: 'idle' }, position: { state: 'bad', problem: 'outOfFrame', hint: PROBLEM_TEXT.outOfFrame }, gaze: { state: 'idle' },
+  lighting: { state: 'idle' }, position: { state: 'bad', problem: 'noFace', hint: PROBLEM_TEXT.noFace }, gaze: { state: 'idle' },
 };
 
 export const allOk = (c: GuideChecks) => c.lighting.state === 'ok' && c.position.state === 'ok' && c.gaze.state === 'ok';
@@ -146,7 +148,7 @@ const FRESH_MEMORY: PositionMemory = { tooFar: false, offCenter: false };
 
 function evaluatePosition(points: readonly Point[], stageW: number, stageH: number, was: PositionMemory): { check: Check; memory: PositionMemory } {
   const bad = (problem: PositionProblem): Check => ({ state: 'bad', problem, hint: PROBLEM_TEXT[problem] });
-  if (points.length === 0) return { check: bad('outOfFrame'), memory: FRESH_MEMORY };
+  if (points.length === 0) return { check: bad('noFace'), memory: FRESH_MEMORY };
   const outside = points.filter((p) => !isInsideFrame(p, stageW, stageH)).length;
   if (outside / points.length > MAX_OUTSIDE_SHARE) return { check: bad('outOfFrame'), memory: FRESH_MEMORY };
 
@@ -165,7 +167,8 @@ function evaluatePosition(points: readonly Point[], stageW: number, stageH: numb
 /**
  * `points` are face landmarks in stage pixels (they can lie outside the stage when the face runs off the edge). The first of these
  * that applies wins:
- * - No face, or most landmarks outside the frame: `outOfFrame`.
+ * - No face at all: `noFace`.
+ * - A face with most landmarks outside the frame: `outOfFrame`.
  * - A face shorter than `MIN_FACE_HEIGHT_SHARE` of the oval: `tooFar`.
  * - A face away from the middle of the oval: `offCenter`.
  * - Anything else is fine, however big: a close-up is what the detector wants.
@@ -209,21 +212,21 @@ export function toStagePoints(
 }
 
 /**
- * What the capture button should do, from the guide. The three position problems block it; the rest leave it working:
- * - `outOfFrame`, `tooFar`, `offCenter`: blocked, in this order of priority (see `PositionProblem`).
+ * What the capture button should do, from the guide. The four position problems block it; the rest leave it working:
+ * - `noFace`, `outOfFrame`, `tooFar`, `offCenter`: blocked, in this order of priority (see `PositionProblem`).
  * - `caution`: light, glare or head angle is off. The button works; the result may be less accurate.
  * - `ready`: all good, or nothing is known (guide still loading or not working). The button works.
  */
 export type CaptureAdvice = PositionProblem | 'caution' | 'ready';
 
-/** Whether the advice is one of the three that block the capture button. */
-export const isBlockingAdvice = (a: CaptureAdvice): a is PositionProblem => a === 'outOfFrame' || a === 'tooFar' || a === 'offCenter';
+/** Whether the advice is one of the four that block the capture button (no face blocked it before it had a state of its own). */
+export const isBlockingAdvice = (a: CaptureAdvice): a is PositionProblem => a === 'noFace' || a === 'outOfFrame' || a === 'tooFar' || a === 'offCenter';
 
 export type StatusTone = 'ok' | 'bad' | 'neutral';
 
 export interface GuideVerdict {
   advice: CaptureAdvice;
-  /** Green only for "Posisi sudah pas"; amber for anything blocked or cautioned; neutral when nothing is known yet. */
+  /** Green only for "Posisi sudah pas"; amber for a wrong position or a caution; neutral (white oval) when no face is seen yet or nothing is known. */
   tone: StatusTone;
   /**
    * The one message for the whole guide. It is the text on the status pill on the camera and also the text of the note that screen
@@ -233,13 +236,15 @@ export interface GuideVerdict {
 }
 
 /**
- * The single place that turns the checks into advice, tone and words. In order: a position problem (blocked); light, glare or head
+ * The single place that turns the checks into advice, tone and words. In order: a position problem (blocked; no face reads
+ * "Arahkan wajahmu ke kamera" in a neutral tone); light, glare or head
  * angle (the warning "Hasil bisa kurang akurat", then the specific cause); green "Posisi sudah pas" when nothing at all is flagged
  * (so the face is close, centered, well lit and facing the camera); otherwise the general hint.
  */
 export function guideVerdict(c: GuideChecks): GuideVerdict {
   const problem = c.position.problem;
-  if (problem) return { advice: problem, tone: 'bad', text: PROBLEM_TEXT[problem] };
+  // No face yet is an invitation, not a correction: neutral tone, so the oval stays white. It still blocks the button (see isBlockingAdvice).
+  if (problem) return { advice: problem, tone: problem === 'noFace' ? 'neutral' : 'bad', text: PROBLEM_TEXT[problem] };
   const cause = [c.lighting, c.gaze].find((x) => x.state === 'bad');
   if (cause) return { advice: 'caution', tone: 'bad', text: cause.hint ? `${G.cautionNote}. ${cause.hint}` : G.cautionNote };
   if (allOk(c)) return { advice: 'ready', tone: 'ok', text: G.allGood };

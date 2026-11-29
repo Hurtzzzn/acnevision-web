@@ -5,14 +5,20 @@ import { Layout } from './components/Layout';
 import { RequireAdmin, RequireAuth } from './components/guards';
 import { Spinner } from './components/ui';
 import Home from './pages/Home';
-import HowItWorks from './pages/HowItWorks';
-import Scan from './pages/Scan';
-import Result from './pages/Result';
-import DetectResult from './pages/DetectResult';
-import About from './pages/About';
-import { ForgotPassword, Login, NewPassword, Register } from './pages/Auth';
 import { DEFAULT_AFTER_LOGIN } from './lib/redirect';
+import { likelySignedIn } from './lib/sessionHint';
+import { mock } from './lib/runtime';
 
+// Home and the layout are what a first visit paints, so they stay in the entry chunk. Every other page is its own chunk.
+const HowItWorks = lazy(() => import('./pages/HowItWorks'));
+const Scan = lazy(() => import('./pages/Scan'));
+const Result = lazy(() => import('./pages/Result'));
+const DetectResult = lazy(() => import('./pages/DetectResult'));
+const About = lazy(() => import('./pages/About'));
+const Login = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Login })));
+const Register = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Register })));
+const ForgotPassword = lazy(() => import('./pages/Auth').then((m) => ({ default: m.ForgotPassword })));
+const NewPassword = lazy(() => import('./pages/Auth').then((m) => ({ default: m.NewPassword })));
 const Analyze = lazy(() => import('./pages/Analyze'));
 const UserDashboard = lazy(() => import('./pages/Dashboard'));
 const History = lazy(() => import('./pages/History'));
@@ -25,10 +31,16 @@ const ModelMonitor = lazy(() => import('./pages/admin/ModelMonitor'));
 const Users = lazy(() => import('./pages/admin/Users'));
 const Audit = lazy(() => import('./pages/admin/Audit'));
 
-/** Landing page for guests; signed-in users go straight to their dashboard. */
+/**
+ * Landing page for guests; signed-in users go straight to their dashboard. While the session is still being read, a visitor with
+ * no saved session is already known to be a guest, so the landing page is painted at once instead of behind a spinner (the spinner
+ * swapped for the full page is what made the footer jump). Only someone who may be signed in waits.
+ */
 function HomeRoute() {
   const { user, ready } = useAuth();
-  if (!ready) return <div className="p-12 text-center"><Spinner label="Memuat..." /></div>;
+  if (!ready && likelySignedIn(typeof localStorage === 'undefined' ? [] : Object.keys(localStorage), !!mock?.auth.current())) {
+    return <div className="p-12 text-center"><Spinner label="Memuat..." /></div>;
+  }
   return user ? <Navigate to={DEFAULT_AFTER_LOGIN} replace /> : <Home />;
 }
 

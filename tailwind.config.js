@@ -35,7 +35,7 @@ export default {
         danger: '#DC2626',
       },
       // `script` is used once, for the handwritten phrase beside the Home hero photo
-      fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'], script: ['Caveat', 'cursive'] },
+      fontFamily: { sans: ['Inter', 'Inter Fallback', 'system-ui', 'sans-serif'], script: ['Caveat', 'cursive'] },
       fontSize: {
         // [size, { lineHeight, letterSpacing, fontWeight }]
         display: ['3rem', { lineHeight: '3.5rem', letterSpacing: '-0.02em', fontWeight: '700' }],

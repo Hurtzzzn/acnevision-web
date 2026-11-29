@@ -184,8 +184,8 @@ export function FaceGuide({ video, onState }: { video: HTMLVideoElement | null; 
   }, [video, loaded]);
 
   if (status === 'unavailable') return null;
-  // Green when the position is right, yellow for anything blocked or cautioned (including no face at all), white while nothing is
-  // known yet. The oval steps back a little while the mesh is showing, so the two do not compete.
+  // Green when the position is right, yellow for a wrong position or a caution, white before a face is seen ("Arahkan wajahmu ke
+  // kamera") and while nothing is known yet. The oval steps back a little while the mesh is showing, so the two do not compete.
   const ovalTone = message.tone === 'ok'
     ? (meshVisible ? 'border-green-500/60' : 'border-green-500')
     : message.tone === 'bad' ? (meshVisible ? 'border-amber-400/60' : 'border-amber-400') : 'border-white';
@@ -193,8 +193,8 @@ export function FaceGuide({ video, onState }: { video: HTMLVideoElement | null; 
     <>
       {/* Target oval (OVAL_HEIGHT_PERCENT of the stage height): fill it with cheeks and forehead. It is a target, not a limit; the
           position check blocks the photo for a face that is missing or mostly out of the frame, shorter than MIN_FACE_HEIGHT_SHARE of
-          the oval, or away from its middle (see checkPosition); the oval is yellow for those and for the light and angle warning, and
-          green only when nothing is flagged. Also gives the stage size. */}
+          the oval, or away from its middle (see checkPosition); the oval is yellow for those and for the light and angle warning, white
+          while no face is seen yet, and green only when nothing is flagged. Also gives the stage size. */}
       <div ref={stage} className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
         {/* Mesh overlay: its own canvas, never read when the photo is taken. Fades in over 200 ms (instant under reduced motion). */}
         <canvas
