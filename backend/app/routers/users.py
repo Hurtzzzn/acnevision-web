@@ -1,7 +1,7 @@
 from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, Depends, Query, status, HTTPException
 from app.core.dependencies import get_current_user, get_current_admin
-from app.models.user_db import user_repository
+from app.models.supabase_users import user_repository
 from app.services.auth_service import auth_service
 from app.schemas.user import (
     UserResponse,
@@ -34,6 +34,13 @@ async def get_me(current_user: Dict[str, Any] = Depends(get_current_user)) -> Us
     summary="Update Current User Profile",
     description="Updates user profile fields (e.g. full_name, avatar_url)."
 )
+@router.put(
+    "/me",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update Current User Profile (PUT)",
+    description="Updates user profile fields (e.g. full_name, avatar_url)."
+)
 async def update_me(
     payload: UserUpdateRequest,
     current_user: Dict[str, Any] = Depends(get_current_user)
@@ -58,7 +65,7 @@ async def update_me(
     description="Returns aggregate scan totals and recent scan history."
 )
 async def get_me_stats(current_user: Dict[str, Any] = Depends(get_current_user)) -> UserStatsResponse:
-    return auth_service.get_user_stats(current_user)
+    return await auth_service.get_user_stats(current_user)
 
 
 # --- Admin Management Endpoints ---

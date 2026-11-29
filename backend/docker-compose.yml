@@ -6,6 +6,8 @@ services:
     container_name: acnevision-ai-backend
     ports:
       - "8000:8000"
+    env_file:
+      - .env
     environment:
       - PROJECT_NAME=AcneVision AI: Real-Time Acne Detection System
       - ENVIRONMENT=development

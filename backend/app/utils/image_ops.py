@@ -1,28 +1,41 @@
 import io
 from typing import Tuple
-from PIL import Image
+from PIL import Image, ImageOps, UnidentifiedImageError
 import numpy as np
 
 
-def decode_image_bytes(image_bytes: bytes) -> Tuple[Image.Image, int, int]:
+class InvalidImageError(ValueError):
+    pass
+
+
+def decode_image_bytes(
+    image_bytes: bytes,
+    max_pixels: int = 60_000_000,
+) -> Tuple[Image.Image, int, int]:
     """
-    Decodes raw image bytes into a PIL Image and extracts image dimensions.
-    Operates strictly in memory to ensure UU PDP privacy compliance.
+    Decode supported image formats, apply EXIF orientation, and return RGB pixels.
 
-    Args:
-        image_bytes: In-memory byte array of the uploaded image.
-
-    Returns:
-        Tuple[Image.Image, int, int]: (PIL Image in RGB mode, width, height)
+    Image data is kept in memory and dimensions are checked before full decoding.
     """
-    image = Image.open(io.BytesIO(image_bytes))
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            if source.format not in {"JPEG", "PNG", "WEBP"}:
+                raise InvalidImageError("Image format must be JPEG, PNG, or WEBP.")
+            if source.width * source.height > max_pixels:
+                raise InvalidImageError("Image resolution is too large.")
+            source.load()
+            image = ImageOps.exif_transpose(source).convert("RGB")
+    except InvalidImageError:
+        raise
+    except (
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+        Image.DecompressionBombError,
+    ) as exc:
+        raise InvalidImageError("File is not a valid image.") from exc
 
-    # Convert non-RGB (e.g. RGBA, CMYK, Grayscale) to standard RGB
-    if image.mode != "RGB":
-        image = image.convert("RGB")
-
-    width, height = image.size
-    return image, width, height
+    return image, image.width, image.height
 
 
 def image_to_numpy(image: Image.Image) -> np.ndarray:

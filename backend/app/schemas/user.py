@@ -13,15 +13,15 @@ class UserRegisterRequest(BaseModel):
 
 
 class UserLoginRequest(BaseModel):
-    email: str = Field(..., example="demo@acnevision.test")
-    password: str = Field(..., example="demo12345")
+    email: str = Field(..., example="user@example.com")
+    password: str = Field(..., example="your-password")
 
 
 class UserResponse(BaseModel):
     """Corresponds exactly to frontend 'Me' interface."""
-    id: str = Field(..., example="u-demo")
-    email: str = Field(..., example="demo@acnevision.test")
-    full_name: Optional[str] = Field(None, example="Pengguna Demo")
+    id: str = Field(..., example="e68d9c2a-a678-4a56-badc-205042ab27f0")
+    email: str = Field(..., example="user@example.com")
+    full_name: Optional[str] = Field(None, example="AcneVision User")
     avatar_url: Optional[str] = Field(None)
     role: UserRole = Field(default="user", example="user")
     status: UserStatus = Field(default="active", example="active")
@@ -29,9 +29,10 @@ class UserResponse(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    access_token: str = Field(..., example="eyJhbGciOi...")
+    access_token: Optional[str] = Field(None, example="eyJhbGciOi...")
     token_type: str = Field(default="bearer", example="bearer")
     user: UserResponse
+    requires_email_confirmation: bool = False
 
 
 class UserUpdateRequest(BaseModel):

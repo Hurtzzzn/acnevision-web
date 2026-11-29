@@ -1,0 +1,92 @@
+{
+  "task": "acne_severity_grading",
+  "classes": [
+    "mild",
+    "moderate",
+    "severe",
+    "very_severe"
+  ],
+  "num_classes": 4,
+  "img_size": 384,
+  "resize_mode": "letterbox",
+  "pad_fill_rgb": [
+    124,
+    116,
+    104
+  ],
+  "imagenet_mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "imagenet_std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "head": {
+    "hidden": 256,
+    "outputs": [
+      "classifier (4 kelas)",
+      "count_head (log1p jumlah lesi, ter-standarisasi)"
+    ]
+  },
+  "count_log_mean": 2.1426738392146105,
+  "count_log_std": 0.9974645360397789,
+  "models": {
+    "mobilenetv4_conv_small": {
+      "display_name": "MobileNetV4-Conv-Small",
+      "timm_tag": "mobilenetv4_conv_small.e2400_r224_in1k",
+      "is_torchvision": false,
+      "pth_file": "mobilenetv4_conv_small.pth"
+    },
+    "mobilenetv4_conv_medium": {
+      "display_name": "MobileNetV4-Conv-Medium",
+      "timm_tag": "mobilenetv4_conv_medium.e500_r256_in1k",
+      "is_torchvision": false,
+      "pth_file": "mobilenetv4_conv_medium.pth"
+    },
+    "mobilenetv4_hybrid_medium": {
+      "display_name": "MobileNetV4-Hybrid-Medium",
+      "timm_tag": "mobilenetv4_hybrid_medium.e500_r224_in1k",
+      "is_torchvision": false,
+      "pth_file": "mobilenetv4_hybrid_medium.pth"
+    },
+    "shufflenet_v2_x1_0": {
+      "display_name": "ShuffleNetV2-x1.0",
+      "timm_tag": null,
+      "is_torchvision": true,
+      "pth_file": "shufflenet_v2_x1_0.pth"
+    },
+    "mobilenetv3_large": {
+      "display_name": "MobileNetV3-Large",
+      "timm_tag": "mobilenetv3_large_100.ra_in1k",
+      "is_torchvision": false,
+      "pth_file": "mobilenetv3_large.pth"
+    },
+    "efficientnet_b0": {
+      "display_name": "EfficientNet-B0",
+      "timm_tag": "efficientnet_b0.ra_in1k",
+      "is_torchvision": false,
+      "pth_file": "efficientnet_b0.pth"
+    },
+    "mobilevit_s": {
+      "display_name": "MobileViT-S",
+      "timm_tag": "mobilevit_s.cvnets_in1k",
+      "is_torchvision": false,
+      "pth_file": "mobilevit_s.pth"
+    },
+    "densenet121": {
+      "display_name": "DenseNet121",
+      "timm_tag": "densenet121.ra_in1k",
+      "is_torchvision": false,
+      "pth_file": "densenet121.pth"
+    },
+    "convnextv2_atto": {
+      "display_name": "ConvNeXtV2-Atto",
+      "timm_tag": "convnextv2_atto.fcmae_ft_in1k",
+      "is_torchvision": false,
+      "pth_file": "convnextv2_atto.pth"
+    }
+  }
+}

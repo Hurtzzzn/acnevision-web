@@ -6,12 +6,26 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.rate_limit import RateLimiter
 from app.core.config import get_settings
+from app.core.image_cache import ImageCache
 from app.core.logger import logger
+from app.models.classification_model import get_classifier
 from app.models.detection_model import inference_engine
 from app.routers.api import api_router
 
 settings = get_settings()
+
+HTTP_ERROR_CODES = {
+    400: "VALIDATION_ERROR",
+    401: "UNAUTHORIZED",
+    403: "FORBIDDEN",
+    404: "NOT_FOUND",
+    405: "VALIDATION_ERROR",
+    413: "FILE_TOO_LARGE",
+    429: "RATE_LIMITED",
+    503: "MODEL_UNAVAILABLE",
+}
 
 
 @asynccontextmanager
@@ -23,6 +37,8 @@ async def lifespan(app: FastAPI):
     """
     logger.info(f"Starting {settings.PROJECT_NAME} v{settings.VERSION}...")
     inference_engine.warmup()
+    if get_classifier() is None:
+        logger.warning("Classifier weights are missing; /classify and /analyze will return 503.")
     yield
     logger.info("Shutting down AcneVision AI Backend gracefully...")
 
@@ -40,6 +56,11 @@ app = FastAPI(
     openapi_url="/openapi.json",
     lifespan=lifespan
 )
+app.state.limiter = RateLimiter()
+app.state.image_cache = ImageCache(
+    settings.ANALYSIS_CACHE_TTL_S,
+    settings.ANALYSIS_CACHE_MAX_ITEMS,
+)
 
 # 1. CORS Middleware
 app.add_middleware(
@@ -48,6 +69,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After"],
 )
 
 
@@ -86,31 +108,37 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     else:
         error_payload = {
             "error": {
-                "code": f"HTTP_{exc.status_code}",
+                "code": HTTP_ERROR_CODES.get(exc.status_code, "INTERNAL_ERROR"),
                 "message": str(detail)
             }
         }
-    return JSONResponse(status_code=exc.status_code, content=error_payload)
+    return JSONResponse(status_code=exc.status_code, content=error_payload, headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_400_BAD_REQUEST,
         content={
             "error": {
                 "code": "VALIDATION_ERROR",
                 "message": "Parameter permintaan tidak valid.",
-                "details": {"errors": exc.errors()}
+                "details": {
+                    "errors": [
+                        {
+                            "loc": [str(part) for part in error["loc"]],
+                            "msg": error["msg"],
+                        }
+                        for error in exc.errors()
+                    ]
+                },
             }
         }
     )
 
 
 # 4. Mount API Routes
-# Mount at /api/v1 (standard specification) and root for frontend client fallback
 app.include_router(api_router, prefix=settings.API_V1_STR)
-app.include_router(api_router)
 
 
 @app.get("/", tags=["Root"])

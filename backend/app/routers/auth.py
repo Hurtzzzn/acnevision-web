@@ -1,6 +1,6 @@
-from typing import Optional
-from fastapi import APIRouter, status, Depends
+from fastapi import APIRouter, status, Depends, Request
 from fastapi.security import OAuth2PasswordRequestForm
+from app.core.dependencies import get_current_user
 from app.schemas.user import UserRegisterRequest, UserLoginRequest, TokenResponse
 from app.schemas.common import ApiErrorResponse
 from app.services.auth_service import auth_service
@@ -55,8 +55,14 @@ async def oauth2_token(form_data: OAuth2PasswordRequestForm = Depends()) -> Toke
     "/logout",
     status_code=status.HTTP_200_OK,
     summary="User Logout",
-    description="Stateless logout invalidation confirmation."
+    description="Revokes the current Supabase Auth session."
 )
-async def logout():
+async def logout(
+    request: Request,
+    user=Depends(get_current_user),
+):
+    authorization = request.headers.get("Authorization", "")
+    access_token = authorization.removeprefix("Bearer ").strip()
+    auth_service.logout(access_token)
     return {"status": "ok", "message": "Berhasil keluar dari sesi."}
 

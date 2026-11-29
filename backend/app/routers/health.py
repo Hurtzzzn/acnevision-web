@@ -17,9 +17,9 @@ async def health_check() -> HealthCheckResponse:
     return HealthCheckResponse(
         status="ok",
         version=settings.VERSION,
-        model_loaded=inference_engine.model is not None or inference_engine.is_mock,
+        model_loaded=inference_engine.model is not None,
         model_name=inference_engine.model_name,
-        device=settings.MODEL_DEVICE,
+        device=inference_engine.device,
         environment=settings.ENVIRONMENT
     )
 

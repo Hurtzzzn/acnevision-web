@@ -1,19 +1,17 @@
 from typing import Optional, Dict, Any
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials
 
-from app.core.auth_crypto import decode_access_token
-from app.models.user_db import user_repository
-
-security_bearer = HTTPBearer(auto_error=False)
+from app.core.supabase_jwt import security_bearer, verify_supabase_jwt
+from app.models.supabase_users import user_repository
 
 
 async def get_current_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer)
 ) -> Dict[str, Any]:
     """
-    Validates JWT Bearer token and returns the authenticated user record.
-    Raises 401 Unauthorized if missing, expired, or invalid.
+    Validates the Supabase JWT and loads the user's Supabase profile.
     """
     if not credentials:
         raise HTTPException(
@@ -22,20 +20,12 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    token = credentials.credentials
-    payload = decode_access_token(token)
-    if not payload or "sub" not in payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": {"code": "TOKEN_INVALID", "message": "Token tidak valid atau telah kedaluwarsa."}},
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user = user_repository.get_by_id(payload["sub"])
+    payload = verify_supabase_jwt(credentials)
+    user = user_repository.get_by_id(str(payload["sub"]))
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": {"code": "USER_NOT_FOUND", "message": "Pengguna tidak ditemukan."}},
+            detail={"error": {"code": "USER_NOT_FOUND", "message": "Profil pengguna Supabase tidak ditemukan."}},
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -45,19 +35,17 @@ async def get_current_user(
             detail={"error": {"code": "ACCOUNT_SUSPENDED", "message": "Akun Anda sedang ditangguhkan."}},
         )
 
-    return user
+    return {**payload, **user, "id": str(payload["sub"]), "sub": str(payload["sub"])}
 
 
 async def get_optional_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer)
 ) -> Optional[Dict[str, Any]]:
-    """Returns authenticated user if a valid token is provided, or None for guest requests."""
-    if not credentials:
+    """Allow guests only when no bearer credentials were provided."""
+    if credentials is None:
         return None
-    try:
-        return await get_current_user(credentials)
-    except HTTPException:
-        return None
+    return await get_current_user(request, credentials)
 
 
 async def get_current_admin(
