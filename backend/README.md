@@ -82,11 +82,12 @@ only after receiving HTTP 401.
 ## 💬 AI chat
 
 The authenticated chat API uses Supabase to persist each user's conversations
-and messages, and calls an OpenAI-compatible chat-completions provider. Set
-`CHAT_AI_API_KEY`, `CHAT_AI_BASE_URL`, and `CHAT_AI_MODEL` in `backend/.env`;
-the provider key must remain server-side and must never be added to the mobile
-app or committed. For a compatible provider such as Gemini, set its documented
-OpenAI-compatible base URL and model name. Apply the chat tables in
+and messages, and calls Gemini through Google's Interactions API. Set
+`GEMINI_API_KEY` in `backend/.env`; the key must remain server-side and must
+never be added to the mobile app or committed. The default model is
+`gemini-4-hydrogen`; override it with `GEMINI_MODEL` if needed. Requests use
+stateless interactions because conversation history is persisted in Supabase.
+Apply the chat tables in
 `supabase_schema.sql` before using these endpoints. Scan-based recommendations
 include classifier severity, lesion count, and available confidence metadata;
 low-confidence results are explicitly qualified in the assistant prompt.

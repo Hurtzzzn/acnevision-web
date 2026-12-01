@@ -1,9 +1,11 @@
-"""OpenAI-compatible provider integration for the AcneVision chat assistant."""
+"""Google Gemini Interactions API integration for the AcneVision chat assistant."""
 import math
 from typing import Any, Dict, List, Optional
 
-import httpx
+import httpx2
 from fastapi import HTTPException, status
+from google import genai
+from google.genai import _interactions_errors, types
 
 from app.core.config import get_settings
 from app.core.logger import logger
@@ -74,8 +76,13 @@ def build_system_prompt(scan: Optional[Dict[str, Any]]) -> str:
     return SYSTEM_PROMPT.format(scan_context=build_scan_context(scan))
 
 
+def _transport_error_type(exc: BaseException) -> str:
+    cause = exc.__cause__ or exc.__context__
+    return type(cause).__name__ if cause else type(exc).__name__
+
+
 class ChatAIService:
-    """Calls a configured provider using the OpenAI chat-completions format."""
+    """Calls Gemini using the Interactions API."""
 
     def reply(
         self,
@@ -84,8 +91,8 @@ class ChatAIService:
         scan_summary: Optional[Dict[str, Any]] = None,
     ) -> str:
         settings = get_settings()
-        if not settings.CHAT_AI_API_KEY.strip():
-            logger.error("Chat AI provider is not configured.")
+        if not settings.GEMINI_API_KEY.strip():
+            logger.error("Gemini API key is not configured.")
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail={
@@ -96,86 +103,136 @@ class ChatAIService:
                 },
             )
 
-        messages: List[Dict[str, str]] = [
-            {"role": "system", "content": build_system_prompt(scan_summary)}
-        ]
-        messages.extend(
-            item
+        input_steps = [
+            {
+                "type": "user_input" if item["role"] == "user" else "model_output",
+                "content": [{"type": "text", "text": item["content"]}],
+            }
             for item in history[-20:]
-            if item.get("role") in {"user", "assistant"} and isinstance(item.get("content"), str)
+            if item.get("role") in {"user", "assistant"}
+            and isinstance(item.get("content"), str)
+        ]
+        input_steps.append(
+            {
+                "type": "user_input",
+                "content": [{"type": "text", "text": user_content}],
+            }
         )
-        messages.append({"role": "user", "content": user_content})
-
-        base_url = settings.CHAT_AI_BASE_URL.strip().rstrip("/")
-        if not base_url:
-            logger.error("Chat AI provider base URL is empty.")
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail={
-                    "error": {
-                        "code": "CHAT_AI_NOT_CONFIGURED",
-                        "message": "Layanan asisten AI belum dikonfigurasi di server.",
-                    }
-                },
-            )
 
         try:
-            response = httpx.post(
-                f"{base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {settings.CHAT_AI_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": settings.CHAT_AI_MODEL,
-                    "messages": messages,
-                    "temperature": 0.4,
-                    "max_tokens": 500,
-                },
-                timeout=settings.CHAT_AI_TIMEOUT_S,
-            )
-        except httpx.RequestError as exc:
-            logger.exception("Chat AI provider request failed")
+            with genai.Client(
+                api_key=settings.GEMINI_API_KEY,
+                http_options=types.HttpOptions(
+                    timeout=int(settings.GEMINI_TIMEOUT_S * 1000)
+                ),
+            ) as client:
+                interaction = client.interactions.create(
+                    model=settings.GEMINI_MODEL,
+                    system_instruction=build_system_prompt(scan_summary),
+                    input=input_steps,
+                    generation_config={"max_output_tokens": 500},
+                    store=False,
+                )
+        except _interactions_errors.APIConnectionError as exc:
+            transport_error = _transport_error_type(exc)
+            logger.error("Gemini API connection failed (transport=%s)", transport_error)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail={
                     "error": {
                         "code": "CHAT_AI_UNAVAILABLE",
                         "message": "Layanan asisten AI tidak dapat dihubungi.",
+                        "details": {"transport_error": transport_error},
                     }
                 },
             ) from exc
+        except httpx2.RequestError as exc:
+            transport_error = _transport_error_type(exc)
+            logger.error("Gemini API request failed (transport=%s)", transport_error)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "error": {
+                        "code": "CHAT_AI_UNAVAILABLE",
+                        "message": "Layanan asisten AI tidak dapat dihubungi.",
+                        "details": {"transport_error": transport_error},
+                    }
+                },
+            ) from exc
+        except _interactions_errors.APIError as exc:
+            provider_reason = None
+            if isinstance(exc.body, dict):
+                provider_error = exc.body.get("error")
+                if isinstance(provider_error, dict):
+                    reason = provider_error.get("status")
+                    if (
+                        isinstance(reason, str)
+                        and reason.isupper()
+                        and reason.replace("_", "").isalnum()
+                    ):
+                        provider_reason = reason[:64]
+            if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS and not provider_reason:
+                provider_reason = "RATE_LIMITED"
+            if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE and not provider_reason:
+                provider_reason = "SERVICE_UNAVAILABLE"
 
-        if response.is_error:
-            logger.error("Chat AI provider returned HTTP %s", response.status_code)
+            logger.error(
+                "Gemini model %r returned HTTP %s (reason=%s)",
+                settings.GEMINI_MODEL,
+                exc.status_code,
+                provider_reason or "UNKNOWN",
+            )
+            if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail={
+                        "error": {
+                            "code": "CHAT_AI_RATE_LIMITED",
+                            "message": (
+                                "Kuota atau batas penggunaan layanan AI tercapai. "
+                                "Coba lagi nanti atau periksa kuota API."
+                            ),
+                            "details": {
+                                "provider_status": exc.status_code,
+                                "provider_reason": provider_reason,
+                            },
+                        }
+                    },
+                ) from exc
+            if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail={
+                        "error": {
+                            "code": "CHAT_AI_PROVIDER_UNAVAILABLE",
+                            "message": (
+                                "Layanan Gemini sedang tidak tersedia. "
+                                "Coba lagi beberapa saat lagi."
+                            ),
+                            "details": {
+                                "provider_status": exc.status_code,
+                                "provider_reason": provider_reason,
+                            },
+                        }
+                    },
+                ) from exc
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail={
                     "error": {
                         "code": "CHAT_AI_PROVIDER_ERROR",
                         "message": "Layanan asisten AI gagal memproses permintaan.",
-                    }
-                },
-            )
-
-        try:
-            payload = response.json()
-            choices = payload.get("choices")
-            content = choices[0]["message"]["content"]
-        except (ValueError, AttributeError, IndexError, KeyError, TypeError) as exc:
-            logger.exception("Chat AI provider returned an invalid response")
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail={
-                    "error": {
-                        "code": "CHAT_AI_INVALID_RESPONSE",
-                        "message": "Respons asisten AI tidak valid.",
+                        "details": {
+                            "provider_status": exc.status_code,
+                            "provider_reason": provider_reason,
+                        },
                     }
                 },
             ) from exc
 
+        content = interaction.output_text
         if not isinstance(content, str) or not content.strip():
-            logger.error("Chat AI provider returned an empty message.")
+            logger.error("Gemini returned an empty message.")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail={
