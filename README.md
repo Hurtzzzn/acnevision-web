@@ -159,6 +159,7 @@ Proyek ini telah dikonfigurasi menggunakan **Capacitor** dengan `appId: com.acne
 3. **Jalankan ke HP Android / Emulator:**
    - Aktifkan **USB Debugging** pada perangkat Android Anda dan sambungkan ke komputer.
    - Pilih perangkat pada toolbar Android Studio, lalu klik **Run (▶)** atau tekan `Shift + F10`.
+   - Varian **debug** mengizinkan koneksi HTTP ke backend lokal. Jangan gunakan konfigurasi ini untuk rilis; arahkan build release ke backend HTTPS.
 
 ---
 

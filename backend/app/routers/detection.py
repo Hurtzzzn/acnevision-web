@@ -461,6 +461,10 @@ async def analyze(
             "total_lesions": len(lesions),
             "severity": classification.severity if classification else None,
             "severity_is_estimate": False,
+            "severity_confidence": classification.confidence if classification else None,
+            "severity_is_low_confidence": (
+                classification.is_low_confidence if classification else False
+            ),
         },
         "model_info": {"detection": {"version": inference_engine.version}},
     }
