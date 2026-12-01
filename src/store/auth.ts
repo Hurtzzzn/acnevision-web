@@ -11,6 +11,7 @@ interface AuthState {
   register: (email: string, password: string, fullName: string) => Promise<Me | null>;
   loginWithGoogle: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
+  updatePassword: (newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   setUser: (user: Me) => void;
 }
@@ -63,7 +64,14 @@ export const useAuth = create<AuthState>((set) => ({
       return me;
     }
     if (!supabase) throw authError('Supabase belum dikonfigurasi.', 'INTERNAL_ERROR');
-    const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName } } });
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { full_name: fullName },
+        emailRedirectTo: `${window.location.origin}/login`,
+      },
+    });
     if (error) throw authError(error.message, 'VALIDATION_ERROR');
     if (!data.session) return null; // email confirmation required
     const me = await api.getMe();
@@ -80,8 +88,15 @@ export const useAuth = create<AuthState>((set) => ({
   async resetPassword(email) {
     if (mock) return; // demo: pretend an email was sent
     if (!supabase) throw authError('Supabase belum dikonfigurasi.', 'INTERNAL_ERROR');
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/login` });
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/update-password` });
     if (error) throw authError(error.message, 'INTERNAL_ERROR');
+  },
+
+  async updatePassword(newPassword) {
+    if (mock) return;
+    if (!supabase) throw authError('Supabase belum dikonfigurasi.', 'INTERNAL_ERROR');
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw authError(error.message, 'VALIDATION_ERROR');
   },
 
   async logout() {

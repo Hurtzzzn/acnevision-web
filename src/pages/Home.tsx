@@ -100,6 +100,12 @@ export default function Home() {
             Estimasi AI, bukan diagnosis medis. Foto hanya disimpan setelah kamu menyetujuinya.
           </p>
         </div>
+
+        <div className="flex items-center justify-center gap-4 pt-1 text-xs font-semibold text-[#2563EB]">
+          <Link to="/how-it-works" className="hover:underline">Cara kerja</Link>
+          <span className="text-slate-300" aria-hidden>·</span>
+          <Link to="/about" className="hover:underline">Tentang kami</Link>
+        </div>
       </div>
     </div>
   );

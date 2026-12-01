@@ -4,6 +4,7 @@ import { ArrowLeft, Info } from 'lucide-react';
 import { useAuth } from '../store/auth';
 import { useScan } from '../store/scan';
 import { api } from '../lib/runtime';
+import { clearLocalScanPhotos } from '../lib/localScanPhotos';
 
 export default function DeleteData() {
   const navigate = useNavigate();
@@ -30,6 +31,7 @@ export default function DeleteData() {
         await Promise.all(scans.items.map((s) => api.deleteScan(s.scan_id).catch(() => {})));
         const convs = await api.listConversations(1).catch(() => ({ items: [] }));
         await Promise.all(convs.items.map((c) => api.deleteConversation(c.conversation_id).catch(() => {})));
+        clearLocalScanPhotos(user.id);
       }
       resetScanStore();
       setDeletedDone(true);

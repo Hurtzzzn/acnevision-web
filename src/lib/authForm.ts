@@ -15,12 +15,34 @@ export function validateEmail(value: string): string | null {
   return EMAIL_RE.test(v) ? null : COPY.auth.errors.emailInvalid;
 }
 
-/** Login only checks presence: the length rule applies to new passwords, not to existing accounts. */
+export interface PasswordRulesStatus {
+  minLength: boolean;
+  uppercase: boolean;
+  number: boolean;
+  special: boolean;
+}
+
+/** Evaluates each complexity requirement for a new password. */
+export function getPasswordRulesStatus(value: string): PasswordRulesStatus {
+  return {
+    minLength: value.length >= PASSWORD_MIN_LENGTH,
+    uppercase: /[A-Z]/.test(value),
+    number: /[0-9]/.test(value),
+    special: /[^A-Za-z0-9\s]/.test(value),
+  };
+}
+
+/** Login only checks presence: the complexity rule applies to new passwords, not to existing accounts. */
 export function validateLoginPassword(value: string): string | null {
   return value ? null : COPY.auth.errors.passwordRequired;
 }
 
 export function validateNewPassword(value: string): string | null {
   if (!value) return COPY.auth.errors.passwordRequired;
-  return value.length >= PASSWORD_MIN_LENGTH ? null : COPY.auth.errors.passwordShort;
+  const rules = getPasswordRulesStatus(value);
+  if (!rules.minLength) return COPY.auth.errors.passwordShort;
+  if (!rules.uppercase) return COPY.auth.errors.passwordUppercase;
+  if (!rules.number) return COPY.auth.errors.passwordNumber;
+  if (!rules.special) return COPY.auth.errors.passwordSpecial;
+  return null;
 }

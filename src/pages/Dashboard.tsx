@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ScanFace, Sparkles, ArrowUpRight, ShieldCheck, Sun, CloudSun, Moon } from 'lucide-react';
+import { ScanFace, Sparkles, ArrowUpRight, ShieldCheck, Sun, CloudSun, Moon, Bell } from 'lucide-react';
 import type { ScanListItem, Severity } from '@acnevision/shared';
 import heroineImg from '../assets/images/heroine.png';
 import { MobileHeader } from '../components/mobile/MobileHeader';
 import { useAuth } from '../store/auth';
 import { useScan } from '../store/scan';
+import { useSettings } from '../store/settings';
 import { api } from '../lib/runtime';
 import {
   formatFullDateUpper,
@@ -31,7 +32,8 @@ function severityPillClass(severity: Severity | null | undefined, total: number)
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const { analysis, detection, capturedAt, savedScanId } = useScan();
+  const { analysis, detection, imageUrl, capturedAt, savedScanId } = useScan();
+  const { reminderEnabled, reminderDay, reminderTime } = useSettings();
   const [scans, setScans] = useState<ScanListItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -163,12 +165,18 @@ export default function Dashboard() {
               </div>
 
               {/* Right Oval Portrait */}
-              <div className="w-24 h-28 rounded-[48px] overflow-hidden shrink-0 border-2 border-white shadow-md bg-slate-200">
-                <img
-                  src={newestSaved?.thumbnail_url || heroineImg}
-                  alt="Wajah"
-                  className="w-full h-full object-cover object-top"
-                />
+              <div className="w-24 h-28 rounded-[48px] overflow-hidden shrink-0 border-2 border-white shadow-md bg-[#EEF4FF]">
+                {imageUrl || newestSaved?.thumbnail_url || (!newestSaved && loaded) ? (
+                  <img
+                    src={imageUrl || newestSaved?.thumbnail_url || heroineImg}
+                    alt="Wajah"
+                    className="w-full h-full object-cover object-top"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-[#2563EB]">
+                    <ScanFace className="w-8 h-8" aria-hidden />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -235,7 +243,7 @@ export default function Dashboard() {
                       className={`text-xs font-semibold px-2 py-0.5 rounded-full flex items-center gap-0.5 ${
                         pctDelta > 0
                           ? 'bg-[#DCFCE7] text-[#16A34A]'
-                          : 'bg-amber-50 text-amber-700'
+                          : 'bg-[#FEE2E2] text-[#DC2626]'
                       }`}
                     >
                       {pctDelta > 0 ? `↓ ${pctDelta}%` : `↑ ${Math.abs(pctDelta)}%`}
@@ -249,7 +257,7 @@ export default function Dashboard() {
                   <div className="pt-1.5 border-t border-slate-50">
                     <p
                       className={`text-xs font-medium ${
-                        pctDelta !== null && pctDelta < 0 ? 'text-amber-700' : 'text-[#16A34A]'
+                        pctDelta !== null && pctDelta < 0 ? 'text-[#DC2626]' : 'text-[#16A34A]'
                       }`}
                     >
                       {comparisonNote}
@@ -285,6 +293,22 @@ export default function Dashboard() {
             </div>
             <ArrowUpRight className="w-5 h-5 text-[#2563EB] shrink-0" />
           </Link>
+
+          {/* Active Scan Reminder Card */}
+          {reminderEnabled && (
+            <Link
+              to="/profile"
+              className="bg-[#EEF4FF]/60 hover:bg-[#EEF4FF] rounded-[18px] px-3.5 py-2.5 border border-blue-100/70 flex items-center justify-between gap-2 transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Bell className="w-4 h-4 text-[#2563EB] shrink-0" />
+                <p className="text-[11px] text-slate-700 truncate">
+                  Pengingat pindai: <span className="font-semibold">{reminderDay} · {reminderTime}</span>
+                </p>
+              </div>
+              <span className="text-[11px] font-semibold text-[#2563EB] shrink-0">Atur</span>
+            </Link>
+          )}
 
           {/* Disclaimer */}
           <div className="flex items-center gap-2 pt-1 text-slate-400">

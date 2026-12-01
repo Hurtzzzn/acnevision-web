@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowRight, Lock, Sparkles } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Lock, Sparkles } from 'lucide-react';
 import { COPY } from '@acnevision/shared';
 import { Reveal } from '../components/Reveal';
 import { Faq } from '../components/Faq';
@@ -88,8 +88,20 @@ function Step({ index, last }: { index: number; last: boolean }) {
 
 export default function HowItWorks() {
   const c = COPY.howItWorks;
+  const navigate = useNavigate();
   return (
-    <div>
+    <div className="flex-1 overflow-y-auto bg-white px-5 pt-4 pb-10">
+      <div className="mb-4 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="w-9 h-9 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 transition-colors"
+          aria-label="Kembali"
+        >
+          <ArrowLeft className="w-5 h-5 stroke-[2.2]" />
+        </button>
+        <span className="text-sm font-bold text-slate-800">{c.title}</span>
+      </div>
       <header className="enter-up max-w-2xl">
         <h1 className="text-[2.25rem] font-bold leading-[1.1] tracking-tight md:text-5xl">{c.title}</h1>
         <p className="mt-3 text-[1.0625rem] leading-[1.65]">{c.intro}</p>

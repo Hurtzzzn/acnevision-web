@@ -23,8 +23,8 @@ export function Layout() {
 
   if (isScanRoute) {
     return (
-      <MobileFrame dark={true}>
-        <main className="flex-1 flex flex-col min-h-0">
+      <MobileFrame dark={false}>
+        <main className="flex-1 flex flex-col min-h-0 overflow-hidden pt-[env(safe-area-inset-top)]">
           <Outlet />
         </main>
         <LoginPromptModal />

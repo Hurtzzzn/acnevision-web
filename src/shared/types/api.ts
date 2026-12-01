@@ -189,6 +189,9 @@ export interface DetectOptions {
   source?: 'web' | 'mobile';
   input_method?: 'camera' | 'upload';
   mode?: 'capture' | 'preview';
+  /** Skip attaching the auth token (e.g. live camera preview must never auto-save scan rows). */
+  skipAuth?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface AnalyzeOptions {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { authPath, safeRedirect } from './redirect';
-import { validateEmail, validateLoginPassword, validateName, validateNewPassword } from './authForm';
+import { getPasswordRulesStatus, validateEmail, validateLoginPassword, validateName, validateNewPassword } from './authForm';
 
 describe('safeRedirect', () => {
   it('keeps internal paths with query and hash', () => {
@@ -35,9 +35,18 @@ describe('auth form validation', () => {
     expect(validateEmail('kamu@email.com')).toBeNull();
   });
 
-  it('requires 8+ characters only for new passwords', () => {
-    expect(validateNewPassword('1234567')).not.toBeNull();
-    expect(validateNewPassword('12345678')).toBeNull();
+  it('requires 8+ chars, uppercase, number, and unique char only for new passwords', () => {
+    expect(validateNewPassword('Ab1!567')).not.toBeNull(); // < 8 chars
+    expect(validateNewPassword('abcdef1!')).not.toBeNull(); // no uppercase
+    expect(validateNewPassword('Abcdefg!')).not.toBeNull(); // no number
+    expect(validateNewPassword('Abcdef12')).not.toBeNull(); // no unique char
+    expect(validateNewPassword('Abcdef1!')).toBeNull();
+    expect(getPasswordRulesStatus('Ab1!')).toEqual({
+      minLength: false,
+      uppercase: true,
+      number: true,
+      special: true,
+    });
     expect(validateLoginPassword('abc')).toBeNull();
     expect(validateLoginPassword('')).not.toBeNull();
   });

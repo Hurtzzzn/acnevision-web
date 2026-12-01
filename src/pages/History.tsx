@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, ScanFace, ChevronRight, ShieldCheck } from 'lucide-react';
+import { Calendar, ScanFace, ChevronRight, ShieldCheck, Lock } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import type { ScanListItem, Severity } from '@acnevision/shared';
 import { api } from '../lib/runtime';
@@ -18,6 +18,14 @@ function severityLabelId(s: Severity | null, total: number): string {
   if (s === 'severe') return 'Berat';
   if (s === 'very_severe') return 'Sangat Berat';
   return 'Sedang';
+}
+
+function severityBadgeClass(s: Severity | null, total: number): string {
+  if (total === 0 || !s) return 'bg-emerald-50 text-emerald-700';
+  if (s === 'mild') return 'bg-[#DCFCE7] text-[#15803D]';
+  if (s === 'severe') return 'bg-[#FFEDD5] text-[#C2410C]';
+  if (s === 'very_severe') return 'bg-[#9F1239] text-white';
+  return 'bg-[#FEF3C7] text-[#D97706]';
 }
 
 export default function HistoryPage() {
@@ -70,17 +78,21 @@ export default function HistoryPage() {
     [scans]
   );
 
-  const chartData = useMemo(
-    () =>
-      chronological.map((s) => {
-        const d = new Date(s.created_at);
-        return {
-          date: `${d.getDate()} ${getMonthName(d).slice(0, 3)}`,
-          lesions: s.total_lesions,
-        };
-      }),
-    [chronological]
-  );
+  const chartData = useMemo(() => {
+    const countsByDay = new Map<string, number>();
+    const dayKeys = chronological.map((s) => {
+      const d = new Date(s.created_at);
+      const dayStr = `${d.getDate()} ${getMonthName(d).slice(0, 3)}`;
+      countsByDay.set(dayStr, (countsByDay.get(dayStr) ?? 0) + 1);
+      return { d, dayStr, lesions: s.total_lesions };
+    });
+    return dayKeys.map((entry) => ({
+      date: (countsByDay.get(entry.dayStr) ?? 0) > 1
+        ? `${entry.dayStr} ${formatTimeHHMM(entry.d)}`
+        : entry.dayStr,
+      lesions: entry.lesions,
+    }));
+  }, [chronological]);
 
   const latest = scans[0] ?? null;
   const oldest = chronological[0] ?? null;
@@ -139,6 +151,7 @@ export default function HistoryPage() {
         severityLabel: severityLabelId(item.severity, item.total_lesions),
         delta,
         isBetter,
+        badgeClass: severityBadgeClass(item.severity, item.total_lesions),
       };
     });
   }, [scans]);
@@ -147,6 +160,44 @@ export default function HistoryPage() {
     filter === 'Semua' ? true : item.month === filter
   );
   const visibleItems = showAll ? filteredItems : filteredItems.slice(0, 3);
+
+  if (!user) {
+    return (
+      <div className="flex-1 flex flex-col justify-between bg-white overflow-y-auto">
+        <div className="px-5 pt-4 pb-6 space-y-5">
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+            Perjalanan kulitmu
+          </h1>
+
+          <div className="bg-[#EEF4FF]/70 rounded-[24px] p-5 border border-blue-100/60 space-y-3">
+            <div className="w-11 h-11 rounded-2xl bg-white text-[#2563EB] flex items-center justify-center shadow-xs border border-blue-100">
+              <Lock className="w-5 h-5" />
+            </div>
+            <h2 className="text-lg font-extrabold text-slate-900 leading-snug">
+              Riwayat &amp; grafik progres khusus akun terdaftar
+            </h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Masuk atau daftar akun gratis untuk menyimpan hasil pindai ke riwayat, memantau grafik perkembangan, dan membandingkan foto kulitmu.
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                onClick={() => navigate('/login?redirectTo=%2Fhistory')}
+                className="bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold py-3 rounded-2xl shadow-sm transition-colors"
+              >
+                Masuk ke akun
+              </button>
+              <button
+                onClick={() => navigate('/register?redirectTo=%2Fhistory')}
+                className="bg-white hover:bg-blue-50 text-[#2563EB] border border-blue-200 text-xs font-semibold py-3 rounded-2xl transition-colors"
+              >
+                Buat akun
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 flex flex-col justify-between bg-white overflow-y-auto">
@@ -195,7 +246,7 @@ export default function HistoryPage() {
                 className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
                   pctChange > 0
                     ? 'bg-[#DCFCE7] text-[#16A34A]'
-                    : 'bg-amber-50 text-amber-700'
+                    : 'bg-[#FEE2E2] text-[#DC2626]'
                 }`}
               >
                 {pctChange > 0 ? `↓ ${pctChange}%` : `↑ ${Math.abs(pctChange)}%`}
@@ -329,7 +380,7 @@ export default function HistoryPage() {
                       </p>
                       <p
                         className={`text-[10px] font-medium mt-0.5 ${
-                          item.isBetter ? 'text-emerald-600' : 'text-amber-600'
+                          item.isBetter ? 'text-emerald-600' : 'text-[#DC2626]'
                         }`}
                       >
                         {item.delta}
@@ -338,7 +389,7 @@ export default function HistoryPage() {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className="bg-[#FEF3C7] text-[#D97706] text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
+                    <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${item.badgeClass}`}>
                       {item.severityLabel}
                     </span>
                     <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700" />

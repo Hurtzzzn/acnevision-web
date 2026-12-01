@@ -8,7 +8,7 @@ interface MobileHeaderProps {
 }
 
 export function MobileHeader({ onLoginClick }: MobileHeaderProps) {
-  const { user, logout, login } = useAuth();
+  const { user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -30,12 +30,7 @@ export function MobileHeader({ onLoginClick }: MobileHeaderProps) {
       onLoginClick();
       return;
     }
-    try {
-      await login('demo@acnevision.test', 'demo12345');
-      navigate('/dashboard');
-    } catch {
-      navigate('/login');
-    }
+    navigate('/login');
   };
 
   const handleLogout = async () => {

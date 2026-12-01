@@ -1,28 +1,45 @@
-import { useState, useRef, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  Sparkles,
-  ScanLine,
-  Droplets,
-  Stethoscope,
-  ArrowUpRight,
-  MessageSquare,
-  ShieldCheck,
+  AlertCircle,
   ArrowLeft,
-  MoreVertical,
   ArrowUp,
+  ArrowUpRight,
+  Droplets,
   History,
+  Lock,
+  MessageSquare,
+  MoreVertical,
+  Plus,
+  RefreshCw,
+  ScanFace,
+  ScanLine,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
   Trash2,
 } from 'lucide-react';
-import type { ChatMessage as ApiChatMessage, ConversationItem, ScanListItem, Severity } from '@acnevision/shared';
-import heroineImg from '../assets/images/heroine.png';
+import type {
+  ChatMessage as ApiChatMessage,
+  ConversationItem,
+  ScanListItem,
+  Severity,
+} from '@acnevision/shared';
 import { useAuth } from '../store/auth';
 import { useScan } from '../store/scan';
 import { api } from '../lib/runtime';
+import { errMessage } from '../lib/errors';
+import {
+  GUEST_CHAT_LIMIT,
+  incrementGuestChatCount,
+  readGuestChatCount,
+} from '../lib/accessControl';
 import {
   formatChatDayHeader,
   formatIndonesianDate,
   formatTimeHHMM,
 } from '../lib/dateTime';
+import { Modal } from '../components/ui';
 
 interface UiMessage {
   id: string;
@@ -52,12 +69,31 @@ export default function Chat() {
   const [inputVal, setInputVal] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [sendError, setSendError] = useState<{ text: string; message: string } | null>(null);
+  const [guestUsed, setGuestUsed] = useState(() => readGuestChatCount());
+
+  const isGuest = !user;
+  const guestRemaining = Math.max(0, GUEST_CHAT_LIMIT - guestUsed);
+  const guestLimitReached = isGuest && guestRemaining <= 0;
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const refreshConversations = () => {
+    if (!user) return;
+    api
+      .listConversations(1)
+      .then((res) => setConversations(res.items))
+      .catch(() => {});
+  };
+
   useEffect(() => {
     let active = true;
-    if (!user) return;
+    if (!user) {
+      setLatestScan(null);
+      setConversations([]);
+      return;
+    }
     api
       .listScans(1, 1)
       .then((res) => {
@@ -79,9 +115,8 @@ export default function Chat() {
     if (inConversation) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, inConversation, isTyping]);
+  }, [messages, inConversation, isTyping, sendError]);
 
-  // Resolve latest scan context dynamically (from in-memory scan or latest saved scan)
   const hasInMemory = !!(analysis || detection);
   const ctxTotal = analysis
     ? analysis.summary.total_lesions
@@ -99,7 +134,13 @@ export default function Chat() {
     ? capturedAt ?? new Date().toISOString()
     : latestScan?.created_at ?? null;
 
-  const ctxPhoto = imageUrl || latestScan?.thumbnail_url || heroineImg;
+  // Prefer captured/uploaded photo from current scan or local device cache; never show stock model heroineImg as user scan photo
+  const ctxPhoto =
+    (latestScan && savedScanId && latestScan.scan_id === savedScanId ? imageUrl : null) ||
+    latestScan?.thumbnail_url ||
+    imageUrl ||
+    '';
+
   const ctxSeverityLabel = ctxTotal !== null ? severityLabelId(ctxSeverity, ctxTotal) : null;
   const ctxDateShort = ctxCreatedAt
     ? `${formatIndonesianDate(ctxCreatedAt, true)} • ${formatTimeHHMM(new Date(ctxCreatedAt))}`
@@ -133,31 +174,96 @@ export default function Chat() {
     };
   };
 
-  const openLatestConversation = async () => {
-    const latestConv = conversations[0];
-    if (user && latestConv) {
-      setActiveConvId(latestConv.conversation_id);
-      setInConversation(true);
-      try {
-        const res = await api.getMessages(latestConv.conversation_id);
-        setMessages(mapApiMessages(res.messages));
-      } catch {
-        setMessages([buildWelcomeMessage()]);
-      }
-      return;
-    }
-    setActiveConvId(null);
-    setMessages([buildWelcomeMessage()]);
+  const openConversationById = async (conversationId: string) => {
+    setHistoryOpen(false);
+    setSendError(null);
+    setActiveConvId(conversationId);
     setInConversation(true);
+    try {
+      const res = await api.getMessages(conversationId);
+      setMessages(res.messages.length > 0 ? mapApiMessages(res.messages) : [buildWelcomeMessage()]);
+    } catch (err) {
+      setMessages([buildWelcomeMessage()]);
+      setSendError({
+        text: '',
+        message: errMessage(err, 'Gagal memuat pesan percakapan.'),
+      });
+    }
+  };
+
+  const deleteConversationFromList = async (conversationId: string) => {
+    await api.deleteConversation(conversationId).catch(() => {});
+    setConversations((prev) => prev.filter((c) => c.conversation_id !== conversationId));
+    if (activeConvId === conversationId) {
+      setActiveConvId(null);
+      setMessages([]);
+      setInConversation(false);
+    }
   };
 
   const handleStartChat = async (initialPrompt?: string) => {
+    if (isGuest && initialPrompt && readGuestChatCount() >= GUEST_CHAT_LIMIT) {
+      setInConversation(true);
+      return;
+    }
+    setHistoryOpen(false);
+    setSendError(null);
     setActiveConvId(null);
     setMessages([buildWelcomeMessage()]);
     setInConversation(true);
     if (initialPrompt) {
       await handleSendMessage(initialPrompt, true);
     }
+  };
+
+  const handleRequestRecommendation = async () => {
+    if (!user) {
+      await handleStartChat('Apa arti hasil pindaiku?');
+      return;
+    }
+    setHistoryOpen(false);
+    setSendError(null);
+    setInConversation(true);
+    setIsTyping(true);
+
+    try {
+      let targetAnalysisId = analysis?.analysis_id ?? '';
+      if (!targetAnalysisId && latestScan?.scan_id) {
+        const detail = await api.getScan(latestScan.scan_id);
+        targetAnalysisId = detail.analysis_id;
+      }
+
+      if (targetAnalysisId) {
+        const rec = await api.recommend(targetAnalysisId);
+        if (rec.conversation_id) {
+          setActiveConvId(rec.conversation_id);
+          const convMsgs = await api.getMessages(rec.conversation_id).catch(() => null);
+          if (convMsgs && convMsgs.messages.length > 0) {
+            setMessages(mapApiMessages(convMsgs.messages));
+            refreshConversations();
+            setIsTyping(false);
+            return;
+          }
+        }
+        setMessages([
+          buildWelcomeMessage(),
+          {
+            id: `ai-rec-${Date.now()}`,
+            sender: 'ai',
+            text: rec.recommendation,
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+        refreshConversations();
+        setIsTyping(false);
+        return;
+      }
+    } catch {
+      // Fallback cleanly to standard contextual question via sendMessage if /recommendation lacks cached detection
+    }
+
+    setIsTyping(false);
+    await handleStartChat('Apa arti hasil pemindaian kulitku dan saran perawatan awalnya?');
   };
 
   const generateGuestReply = (text: string): string => {
@@ -176,8 +282,14 @@ export default function Chat() {
 
   const handleSendMessage = async (textToSend?: string, forceFreshConv = false) => {
     const text = (textToSend ?? inputVal).trim();
-    if (!text) return;
+    if (!text || isTyping) return;
 
+    if (isGuest) {
+      if (readGuestChatCount() >= GUEST_CHAT_LIMIT) return;
+      setGuestUsed(incrementGuestChatCount());
+    }
+
+    setSendError(null);
     const nowIso = new Date().toISOString();
     const userMsg: UiMessage = {
       id: `u-${Date.now()}`,
@@ -187,7 +299,7 @@ export default function Chat() {
     };
 
     setMessages((prev) => [...prev, userMsg]);
-    setInputVal('');
+    if (!textToSend) setInputVal('');
     setIsTyping(true);
 
     if (user) {
@@ -206,13 +318,20 @@ export default function Chat() {
           ...prev.filter((m) => m.id !== userMsg.id),
           ...mapApiMessages([reply.user_message, reply.assistant_message]),
         ]);
+        refreshConversations();
+      } catch (err) {
+        setMessages((prev) => prev.filter((m) => m.id !== userMsg.id));
+        setSendError({
+          text,
+          message: errMessage(err, 'Gagal menghubungi asisten AI. Coba kirim ulang.'),
+        });
+      } finally {
         setIsTyping(false);
-        return;
-      } catch {
-        // fallback cleanly to contextual client reply if offline
       }
+      return;
     }
 
+    // Guest mode (Tamu - restricted to 3 quick replies)
     setTimeout(() => {
       setMessages((prev) => [
         ...prev,
@@ -224,36 +343,97 @@ export default function Chat() {
         },
       ]);
       setIsTyping(false);
-    }, 600);
+    }, 500);
   };
 
   const handleDeleteActiveConversation = async () => {
     setMenuOpen(false);
     if (user && activeConvId) {
-      await api.deleteConversation(activeConvId).catch(() => {});
-      setConversations((prev) => prev.filter((c) => c.conversation_id !== activeConvId));
+      await deleteConversationFromList(activeConvId);
+    } else {
+      setActiveConvId(null);
+      setMessages([]);
+      setInConversation(false);
     }
-    setActiveConvId(null);
-    setMessages([]);
-    setInConversation(false);
   };
 
-  // VIEW 1: INTRO / MULAI KONSULTASI AI (181040.png)
+  const conversationModal = historyOpen && user && (
+    <Modal title="Riwayat konsultasi" onClose={() => setHistoryOpen(false)}>
+      <div className="space-y-3">
+        <button
+          type="button"
+          onClick={() => handleStartChat()}
+          className="w-full bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Konsultasi baru</span>
+        </button>
+
+        {conversations.length === 0 ? (
+          <p className="text-xs text-slate-500 text-center py-4">
+            Belum ada riwayat percakapan tersimpan.
+          </p>
+        ) : (
+          <ul className="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5">
+            {conversations.map((c) => (
+              <li
+                key={c.conversation_id}
+                className="flex items-center gap-2 rounded-2xl border border-slate-100 bg-slate-50/70 p-2.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => openConversationById(c.conversation_id)}
+                  className="flex-1 min-w-0 text-left hover:text-[#2563EB] transition-colors"
+                >
+                  <p className="text-xs font-bold text-slate-900 truncate">{c.title}</p>
+                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                    {c.last_message_preview || 'Belum ada pesan balasan'}
+                  </p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    {formatIndonesianDate(c.updated_at, true)} • {formatTimeHHMM(new Date(c.updated_at))}
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteConversationFromList(c.conversation_id)}
+                  aria-label={`Hapus ${c.title}`}
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-red-500 hover:bg-red-50 shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Modal>
+  );
+
+  // VIEW 1: INTRO / MULAI KONSULTASI AI
   if (!inConversation) {
     return (
       <div className="flex-1 flex flex-col justify-between bg-white overflow-y-auto">
+        {conversationModal}
+
         <div className="px-5 pt-4 pb-6 space-y-5">
           {/* Top Header Bar */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h1 className="text-xl font-bold text-slate-900">Konsultasi AI</h1>
-            <button
-              onClick={openLatestConversation}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
-              aria-label="Riwayat konsultasi"
-              title="Buka percakapan terakhir"
-            >
-              <History className="w-5 h-5 stroke-[2]" />
-            </button>
+            {user ? (
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors"
+                aria-label="Riwayat konsultasi"
+              >
+                <History className="w-3.5 h-3.5 stroke-[2]" />
+                <span>Riwayat ({conversations.length})</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200/70 px-2.5 py-1 text-[11px] font-semibold text-amber-800 tnum">
+                Mode Tamu · Sisa {guestRemaining}/{GUEST_CHAT_LIMIT}
+              </span>
+            )}
           </div>
 
           {/* Hero Sparkle + Title */}
@@ -299,12 +479,16 @@ export default function Chat() {
 
             {includeLatestScan && ctxTotal !== null && (
               <div className="flex items-center gap-3 pt-1">
-                <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-100 shadow-xs">
-                  <img
-                    src={ctxPhoto}
-                    alt="Pratinjau pindai terbaru"
-                    className="w-full h-full object-cover object-top"
-                  />
+                <div className="w-14 h-14 rounded-xl overflow-hidden bg-[#EEF4FF] shrink-0 border border-slate-100 shadow-xs flex items-center justify-center">
+                  {ctxPhoto ? (
+                    <img
+                      src={ctxPhoto}
+                      alt="Pratinjau pindai terbaru"
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    <ScanFace className="w-6 h-6 text-[#2563EB]" aria-hidden />
+                  )}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[11px] text-slate-400">{ctxDateShort}</p>
@@ -326,58 +510,110 @@ export default function Chat() {
           </div>
 
           {/* Prompt Suggestions */}
-          <div className="space-y-2.5 pt-1">
-            <h3 className="text-sm font-bold text-slate-900">Mulai dari yang kamu butuhkan</h3>
+          {!guestLimitReached && (
+            <div className="space-y-2.5 pt-1">
+              <h3 className="text-sm font-bold text-slate-900">Mulai dari yang kamu butuhkan</h3>
 
-            <button
-              onClick={() => handleStartChat('Apa arti hasil pindaiku?')}
-              className="w-full bg-[#F8FAFC] hover:bg-blue-50/50 p-3.5 rounded-[18px] border border-slate-100 flex items-center justify-between transition-colors group text-left"
-            >
-              <div className="flex items-center gap-3">
-                <ScanLine className="w-5 h-5 text-[#2563EB]" />
-                <span className="text-xs font-semibold text-slate-800 group-hover:text-[#2563EB]">
-                  Apa arti hasil pindaiku?
-                </span>
-              </div>
-              <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563EB]" />
-            </button>
+              {user && includeLatestScan && ctxTotal !== null && (
+                <button
+                  type="button"
+                  onClick={handleRequestRecommendation}
+                  className="w-full bg-[#EEF4FF]/70 hover:bg-blue-100/70 p-3.5 rounded-[18px] border border-blue-100 flex items-center justify-between transition-colors group text-left"
+                >
+                  <div className="flex items-center gap-3">
+                    <Sparkles className="w-5 h-5 text-[#2563EB]" />
+                    <span className="text-xs font-bold text-[#2563EB]">
+                      Minta rekomendasi AI dari hasil pindai
+                    </span>
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-[#2563EB]" />
+                </button>
+              )}
 
-            <button
-              onClick={() => handleStartChat('Bagaimana rutinitas yang lembut?')}
-              className="w-full bg-[#F8FAFC] hover:bg-blue-50/50 p-3.5 rounded-[18px] border border-slate-100 flex items-center justify-between transition-colors group text-left"
-            >
-              <div className="flex items-center gap-3">
-                <Droplets className="w-5 h-5 text-[#2563EB]" />
-                <span className="text-xs font-semibold text-slate-800 group-hover:text-[#2563EB]">
-                  Bagaimana rutinitas yang lembut?
-                </span>
-              </div>
-              <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563EB]" />
-            </button>
+              <button
+                type="button"
+                onClick={() => handleStartChat('Apa arti hasil pindaiku?')}
+                className="w-full bg-[#F8FAFC] hover:bg-blue-50/50 p-3.5 rounded-[18px] border border-slate-100 flex items-center justify-between transition-colors group text-left"
+              >
+                <div className="flex items-center gap-3">
+                  <ScanLine className="w-5 h-5 text-[#2563EB]" />
+                  <span className="text-xs font-semibold text-slate-800 group-hover:text-[#2563EB]">
+                    Apa arti hasil pindaiku?
+                  </span>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563EB]" />
+              </button>
 
-            <button
-              onClick={() => handleStartChat('Kapan perlu ke dokter kulit?')}
-              className="w-full bg-[#F8FAFC] hover:bg-blue-50/50 p-3.5 rounded-[18px] border border-slate-100 flex items-center justify-between transition-colors group text-left"
-            >
-              <div className="flex items-center gap-3">
-                <Stethoscope className="w-5 h-5 text-[#2563EB]" />
-                <span className="text-xs font-semibold text-slate-800 group-hover:text-[#2563EB]">
-                  Kapan perlu ke dokter kulit?
-                </span>
-              </div>
-              <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563EB]" />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => handleStartChat('Bagaimana rutinitas yang lembut?')}
+                className="w-full bg-[#F8FAFC] hover:bg-blue-50/50 p-3.5 rounded-[18px] border border-slate-100 flex items-center justify-between transition-colors group text-left"
+              >
+                <div className="flex items-center gap-3">
+                  <Droplets className="w-5 h-5 text-[#2563EB]" />
+                  <span className="text-xs font-semibold text-slate-800 group-hover:text-[#2563EB]">
+                    Bagaimana rutinitas yang lembut?
+                  </span>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563EB]" />
+              </button>
 
-          {/* CTA */}
+              <button
+                type="button"
+                onClick={() => handleStartChat('Kapan perlu ke dokter kulit?')}
+                className="w-full bg-[#F8FAFC] hover:bg-blue-50/50 p-3.5 rounded-[18px] border border-slate-100 flex items-center justify-between transition-colors group text-left"
+              >
+                <div className="flex items-center gap-3">
+                  <Stethoscope className="w-5 h-5 text-[#2563EB]" />
+                  <span className="text-xs font-semibold text-slate-800 group-hover:text-[#2563EB]">
+                    Kapan perlu ke dokter kulit?
+                  </span>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-[#2563EB]" />
+              </button>
+            </div>
+          )}
+
+          {/* CTA / Guest Limit Banner */}
           <div className="pt-2 space-y-3">
-            <button
-              onClick={() => handleStartChat()}
-              className="w-full bg-[#2563EB] hover:bg-blue-700 active:scale-[0.99] text-white font-semibold text-sm py-3.5 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 transition-all"
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>Mulai percakapan</span>
-            </button>
+            {guestLimitReached ? (
+              <div className="bg-[#EEF4FF] rounded-[20px] p-4 border border-blue-200/60 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <Lock className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-slate-900">
+                      Kuota konsultasi tamu ({GUEST_CHAT_LIMIT}/{GUEST_CHAT_LIMIT}) tercapai
+                    </p>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Masuk atau buat akun untuk konsultasi AI tanpa batas dan menyimpan riwayat percakapanmu.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    to="/login?redirectTo=%2Fchat"
+                    className="bg-[#2563EB] text-white text-xs font-semibold py-2.5 rounded-xl text-center"
+                  >
+                    Masuk
+                  </Link>
+                  <Link
+                    to="/register?redirectTo=%2Fchat"
+                    className="bg-white text-[#2563EB] border border-blue-200 text-xs font-semibold py-2.5 rounded-xl text-center"
+                  >
+                    Daftar
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleStartChat()}
+                className="w-full bg-[#2563EB] hover:bg-blue-700 active:scale-[0.99] text-white font-semibold text-sm py-3.5 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 transition-all"
+              >
+                <MessageSquare className="w-4 h-4" />
+                <span>Mulai percakapan</span>
+              </button>
+            )}
 
             <div className="flex items-start gap-2 pt-0.5 text-slate-400 text-[11px]">
               <ShieldCheck className="w-4 h-4 shrink-0 text-slate-400 mt-0.5" />
@@ -391,15 +627,18 @@ export default function Chat() {
     );
   }
 
-  // VIEW 2: ACTIVE CONVERSATION (181223.png)
+  // VIEW 2: ACTIVE CONVERSATION
   const firstTimestamp = messages[0]?.createdAt ?? new Date().toISOString();
 
   return (
     <div className="flex-1 flex flex-col justify-between bg-white overflow-hidden">
+      {conversationModal}
+
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-white z-20 relative">
         <div className="flex items-center gap-2.5">
           <button
+            type="button"
             onClick={() => setInConversation(false)}
             className="w-8 h-8 rounded-full flex items-center justify-center text-slate-700 hover:bg-slate-100 transition-colors"
             aria-label="Kembali"
@@ -414,17 +653,46 @@ export default function Chat() {
           </div>
         </div>
 
-        <button
-          onClick={() => setMenuOpen((o) => !o)}
-          className="w-8 h-8 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
-          aria-label="Menu"
-        >
-          <MoreVertical className="w-4 h-4 stroke-[2]" />
-        </button>
+        {user ? (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+              aria-label="Daftar percakapan"
+            >
+              <History className="w-4 h-4 stroke-[2]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+              aria-label="Menu"
+            >
+              <MoreVertical className="w-4 h-4 stroke-[2]" />
+            </button>
+          </div>
+        ) : (
+          <span className="rounded-full bg-amber-50 border border-amber-200/70 px-2.5 py-1 text-[10px] font-semibold text-amber-800 tnum">
+            Sisa {guestRemaining}/{GUEST_CHAT_LIMIT} pesan
+          </span>
+        )}
 
         {menuOpen && (
-          <div className="absolute right-4 top-12 w-44 bg-white rounded-2xl shadow-xl border border-slate-100 py-1.5 z-50 text-xs menu-pop">
+          <div className="absolute right-4 top-12 w-48 bg-white rounded-2xl shadow-xl border border-slate-100 py-1.5 z-50 text-xs menu-pop">
             <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                handleStartChat();
+              }}
+              className="w-full flex items-center gap-2 px-3.5 py-2 text-slate-700 hover:bg-slate-50 text-left"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Percakapan baru</span>
+            </button>
+            <button
+              type="button"
               onClick={handleDeleteActiveConversation}
               className="w-full flex items-center gap-2 px-3.5 py-2 text-red-600 hover:bg-red-50 text-left"
             >
@@ -491,50 +759,97 @@ export default function Chat() {
           </div>
         )}
 
+        {sendError && (
+          <div className="bg-red-50 border border-red-200/70 rounded-2xl p-3 space-y-2 text-xs text-red-700">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="leading-snug">{sendError.message}</p>
+            </div>
+            {sendError.text && (
+              <button
+                type="button"
+                onClick={() => handleSendMessage(sendError.text)}
+                className="inline-flex items-center gap-1.5 bg-white border border-red-200 text-red-700 font-semibold px-3 py-1.5 rounded-xl hover:bg-red-100/40"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Coba kirim ulang</span>
+              </button>
+            )}
+          </div>
+        )}
+
         <div ref={messagesEndRef} />
       </div>
 
       {/* Composer */}
       <div className="p-3 border-t border-slate-100 bg-white space-y-2 z-20">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          <button
-            onClick={() => handleSendMessage('Urutan rutinitas pagi')}
-            className="whitespace-nowrap bg-white border border-blue-200 text-[#2563EB] hover:bg-blue-50 text-[11px] font-semibold px-3 py-1.5 rounded-full shadow-xs transition-colors"
-          >
-            Urutan rutinitas pagi
-          </button>
-          <button
-            onClick={() => handleSendMessage('Kapan pindai lagi?')}
-            className="whitespace-nowrap bg-white border border-blue-200 text-[#2563EB] hover:bg-blue-50 text-[11px] font-semibold px-3 py-1.5 rounded-full shadow-xs transition-colors"
-          >
-            Kapan pindai lagi?
-          </button>
-        </div>
+        {guestLimitReached ? (
+          <div className="bg-[#EEF4FF] rounded-2xl p-3 border border-blue-200/60 space-y-2">
+            <p className="text-[11px] font-semibold text-slate-800 flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+              <span>Batas konsultasi tamu ({GUEST_CHAT_LIMIT} pesan) telah tercapai.</span>
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Link
+                to="/login?redirectTo=%2Fchat"
+                className="bg-[#2563EB] text-white text-xs font-semibold py-2 rounded-xl text-center"
+              >
+                Masuk
+              </Link>
+              <Link
+                to="/register?redirectTo=%2Fchat"
+                className="bg-white text-[#2563EB] border border-blue-200 text-xs font-semibold py-2 rounded-xl text-center"
+              >
+                Daftar
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => handleSendMessage('Urutan rutinitas pagi')}
+                className="whitespace-nowrap bg-white border border-blue-200 text-[#2563EB] hover:bg-blue-50 text-[11px] font-semibold px-3 py-1.5 rounded-full shadow-xs transition-colors"
+              >
+                Urutan rutinitas pagi
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSendMessage('Kapan pindai lagi?')}
+                className="whitespace-nowrap bg-white border border-blue-200 text-[#2563EB] hover:bg-blue-50 text-[11px] font-semibold px-3 py-1.5 rounded-full shadow-xs transition-colors"
+              >
+                Kapan pindai lagi?
+              </button>
+            </div>
 
-        <div className="flex items-center gap-2 bg-[#F1F5F9] rounded-full px-3 py-1.5 border border-slate-200/60 focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:bg-white transition-all">
-          <input
-            type="text"
-            value={inputVal}
-            onChange={(e) => setInputVal(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSendMessage();
-            }}
-            placeholder="Tanyakan tentang kulitmu..."
-            className="flex-1 bg-transparent border-none outline-none text-xs sm:text-sm text-slate-800 placeholder-slate-400 px-2 py-1"
-          />
-          <button
-            onClick={() => handleSendMessage()}
-            disabled={!inputVal.trim()}
-            className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
-              inputVal.trim()
-                ? 'bg-[#2563EB] text-white shadow-sm hover:bg-blue-700'
-                : 'bg-slate-300 text-white cursor-not-allowed'
-            }`}
-            aria-label="Kirim"
-          >
-            <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-          </button>
-        </div>
+            <div className="flex items-center gap-2 bg-[#F1F5F9] rounded-full px-3 py-1.5 border border-slate-200/60 focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:bg-white transition-all">
+              <input
+                type="text"
+                value={inputVal}
+                onChange={(e) => setInputVal(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSendMessage();
+                }}
+                placeholder="Tanyakan tentang kulitmu..."
+                className="flex-1 bg-transparent border-none outline-none text-xs sm:text-sm text-slate-800 placeholder-slate-400 px-2 py-1"
+              />
+              <button
+                type="button"
+                onClick={() => handleSendMessage()}
+                disabled={!inputVal.trim() || isTyping}
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+                  inputVal.trim() && !isTyping
+                    ? 'bg-[#2563EB] text-white shadow-sm hover:bg-blue-700'
+                    : 'bg-slate-300 text-white cursor-not-allowed'
+                }`}
+                aria-label="Kirim"
+              >
+                <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+              </button>
+            </div>
+          </>
+        )}
 
         <p className="text-[10px] text-slate-400 text-center pt-0.5">
           AI dapat keliru. Bukan pengganti dokter kulit.

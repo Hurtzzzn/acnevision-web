@@ -53,12 +53,13 @@ export default function AdminLayout() {
               <option value="day">Harian</option><option value="week">Mingguan</option><option value="month">Bulanan</option>
             </select>
           </div>
-          <div className="flex items-center gap-3 text-sm">
-            <span>{user?.full_name ?? user?.email}</span>
-            <button className="btn-outline px-3 py-1.5" onClick={async () => { await logout(); navigate('/'); }}>Keluar</button>
+          <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm">
+            <span className="truncate max-w-[140px] sm:max-w-none">{user?.full_name ?? user?.email}</span>
+            <Link to="/dashboard" className="btn-outline px-2.5 py-1.5 text-xs">Ke App</Link>
+            <button className="btn-outline px-2.5 py-1.5 text-xs" onClick={async () => { await logout(); navigate('/'); }}>Keluar</button>
           </div>
         </header>
-        <main className="p-4 md:p-6"><Outlet context={{ range } satisfies AdminCtx} /></main>
+        <main className="p-3 sm:p-4 md:p-6 overflow-x-hidden"><Outlet context={{ range } satisfies AdminCtx} /></main>
       </div>
       <Toasts />
     </div>

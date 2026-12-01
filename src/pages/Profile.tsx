@@ -138,8 +138,27 @@ export default function Profile() {
           </button>
 
           <p className="text-[11px] text-slate-400">
-            Jaga jarak antar-pindai dan gunakan cahaya yang serupa.
+            Pengingat tampil di Beranda sesuai jadwal pilihanmu.
           </p>
+        </div>
+
+        {/* Info & Panduan Card */}
+        <div className="bg-[#F8FAFC] rounded-[24px] p-4 space-y-2.5 border border-slate-100">
+          <h2 className="text-sm font-bold text-slate-900">Informasi aplikasi</h2>
+          <Link
+            to="/how-it-works"
+            className="w-full flex items-center justify-between text-xs py-1 text-[#2563EB] font-medium"
+          >
+            <span>Cara kerja AcneVision AI</span>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </Link>
+          <Link
+            to="/about"
+            className="w-full flex items-center justify-between text-xs py-1 text-[#2563EB] font-medium"
+          >
+            <span>Tentang aplikasi</span>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </Link>
         </div>
 
         {/* Privacy & Data Card */}

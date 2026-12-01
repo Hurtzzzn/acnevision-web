@@ -3,8 +3,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check } from 'lucide-react';
 import { useScan } from '../store/scan';
 import { useAuth } from '../store/auth';
-import { api } from '../lib/runtime';
+import { api, USE_MOCK } from '../lib/runtime';
 import { errMessage } from '../lib/errors';
+import { toStoredImage } from '../lib/resultCache';
+import { saveLocalScanPhoto } from '../lib/localScanPhotos';
 
 const STEPS = [
   'Memeriksa jenis dan jumlah jerawat',
@@ -67,21 +69,73 @@ export default function Analyzing() {
           setScan(res, stableUrl, nowIso);
           await remember(user.id, photo.file);
 
+          let thumbUrl = '';
+          let cachedUrl = '';
           try {
-            const saved = await api.saveScan(res.analysis_id);
-            setSaved(saved.scan_id);
+            [thumbUrl, cachedUrl] = await Promise.all([
+              toStoredImage(photo.file, 240, 0.72),
+              toStoredImage(photo.file, 900, 0.78),
+            ]);
+            saveLocalScanPhoto({
+              userId: user.id,
+              scanId: res.analysis_id,
+              analysisId: res.analysis_id,
+              thumbUrl,
+              imageUrl: cachedUrl,
+            });
           } catch {
-            // Even if saving history fails, still proceed to the analysis result
+            // Ignore local storage quota errors
+          }
+
+          if (USE_MOCK) {
+            try {
+              const saved = await api.saveScan(res.analysis_id);
+              setSaved(saved.scan_id);
+              if (cachedUrl) {
+                saveLocalScanPhoto({
+                  userId: user.id,
+                  scanId: saved.scan_id,
+                  analysisId: res.analysis_id,
+                  thumbUrl,
+                  imageUrl: cachedUrl,
+                });
+              }
+            } catch {
+              // Proceed even if mock save fails
+            }
+          } else {
+            // Backend POST /analyze already saves the row in Supabase; resolve its scan_id cleanly without calling POST /scans (405)
+            try {
+              const list = await api.listScans(1, 3);
+              const latest = list.items[0];
+              if (latest?.scan_id) {
+                setSaved(latest.scan_id);
+                if (cachedUrl) {
+                  saveLocalScanPhoto({
+                    userId: user.id,
+                    scanId: latest.scan_id,
+                    analysisId: res.analysis_id,
+                    thumbUrl,
+                    imageUrl: cachedUrl,
+                  });
+                }
+              }
+            } catch {
+              // Local photo remains matched by detection_id/analysisId
+            }
           }
 
           navigate(`/analysis/${res.analysis_id}`, { replace: true });
           return;
         }
 
+        // Guest OR signed-in user choosing "Analisis tanpa menyimpan": run /detect without auth so nothing is saved to Supabase
         const detection = await api.detect(photo.file, {
           source: 'mobile',
           input_method: inputMethod,
           mode: 'capture',
+          skipAuth: true,
+          signal: controller.signal,
         });
         if (controller.signal.aborted) return;
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, Images } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, Images, ScanFace } from 'lucide-react';
 import type { ScanListItem, Severity } from '@acnevision/shared';
 import { api } from '../lib/runtime';
 import { useAuth } from '../store/auth';
@@ -142,7 +142,7 @@ export default function Compare() {
   const pct =
     beforeScan.total_lesions > 0
       ? Math.round((Math.abs(diff) / beforeScan.total_lesions) * 100)
-      : 0;
+      : null;
   const spanLabel = formatCompareSpan(beforeScan.created_at, afterScan.created_at);
 
   const beforeSev = severityLabelId(beforeScan.severity, beforeScan.total_lesions);
@@ -188,12 +188,17 @@ export default function Compare() {
           >
             <p className="text-[10px] font-bold tracking-wider text-[#2563EB] uppercase">SEBELUM</p>
             <div className="relative rounded-[20px] overflow-hidden aspect-[3/3.6] bg-slate-100 border border-slate-200/70 group-hover:border-[#2563EB] transition-colors">
-              {beforeScan.thumbnail_url && (
+              {beforeScan.thumbnail_url ? (
                 <img
                   src={beforeScan.thumbnail_url}
                   alt="Foto sebelum"
                   className="w-full h-full object-cover object-top"
                 />
+              ) : (
+                <div className="w-full h-full bg-[#EEF4FF]/70 flex flex-col items-center justify-center gap-1.5 text-center p-2">
+                  <ScanFace className="w-7 h-7 text-[#2563EB]" aria-hidden />
+                  <span className="text-[10px] font-medium text-slate-500">Foto privat</span>
+                </div>
               )}
               <span className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
                 <Images className="w-3 h-3" />
@@ -217,12 +222,17 @@ export default function Compare() {
           >
             <p className="text-[10px] font-bold tracking-wider text-[#2563EB] uppercase">SESUDAH</p>
             <div className="relative rounded-[20px] overflow-hidden aspect-[3/3.6] bg-slate-100 border border-slate-200/70 group-hover:border-[#2563EB] transition-colors">
-              {afterScan.thumbnail_url && (
+              {afterScan.thumbnail_url ? (
                 <img
                   src={afterScan.thumbnail_url}
                   alt="Foto sesudah"
                   className="w-full h-full object-cover object-top"
                 />
+              ) : (
+                <div className="w-full h-full bg-[#EEF4FF]/70 flex flex-col items-center justify-center gap-1.5 text-center p-2">
+                  <ScanFace className="w-7 h-7 text-[#2563EB]" aria-hidden />
+                  <span className="text-[10px] font-medium text-slate-500">Foto privat</span>
+                </div>
               )}
               <span className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
                 <Images className="w-3 h-3" />
@@ -239,25 +249,27 @@ export default function Compare() {
           </button>
         </div>
 
-        {/* Dynamic Percentage Card */}
+        {/* Dynamic Percentage Card (Red when acne increased, green when improved/stable) */}
         <div
           className={`rounded-[22px] p-4 space-y-1 border ${
             isImproved || isSame
               ? 'bg-[#DCFCE7]/50 border-emerald-200/60'
-              : 'bg-amber-50/80 border-amber-200/60'
+              : 'bg-[#FEE2E2]/80 border-red-200/70'
           }`}
         >
           <div
             className={`flex items-center gap-1.5 text-2xl font-black tracking-tight tnum ${
-              isImproved || isSame ? 'text-[#15803D]' : 'text-amber-700'
+              isImproved || isSame ? 'text-[#15803D]' : 'text-[#DC2626]'
             }`}
           >
             {isImproved ? <ArrowDown className="w-5 h-5 stroke-[2.8]" /> : !isSame && <ArrowUp className="w-5 h-5 stroke-[2.8]" />}
-            <span>{isSame ? '0%' : `${pct}%`}</span>
+            <span>
+              {isSame ? '0%' : pct !== null ? `${pct}%` : `+${Math.abs(diff)} jerawat`}
+            </span>
           </div>
           <p
             className={`text-xs font-bold ${
-              isImproved || isSame ? 'text-[#15803D]' : 'text-amber-800'
+              isImproved || isSame ? 'text-[#15803D]' : 'text-[#DC2626]'
             }`}
           >
             {isSame
@@ -371,12 +383,16 @@ export default function Compare() {
                     }`}
                   >
                     <div className="relative aspect-[4/3.6] bg-slate-100">
-                      {item.thumbnail_url && (
+                      {item.thumbnail_url ? (
                         <img
                           src={item.thumbnail_url}
                           alt={formatIndonesianDate(item.created_at, true)}
                           className="w-full h-full object-cover object-top"
                         />
+                      ) : (
+                        <div className="w-full h-full bg-[#EEF4FF]/70 flex items-center justify-center">
+                          <ScanFace className="w-6 h-6 text-[#2563EB]" aria-hidden />
+                        </div>
                       )}
                       {isSelected && (
                         <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#2563EB] text-white flex items-center justify-center shadow-xs">

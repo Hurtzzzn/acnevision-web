@@ -1,6 +1,18 @@
-import axios, { AxiosError, type AxiosInstance } from 'axios';
+import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import type { ApiError } from '../types/api';
 import { ApiRequestError, type AcneApi } from './types';
+import {
+  normalizeAnalyzeResponse,
+  normalizeDetectResponse,
+  normalizeSaveScanResponse,
+  normalizeScanDetail,
+  normalizeScanListResponse,
+  normalizeTrendResponse,
+  normalizeUserStats,
+} from '../../lib/scanNormalize';
+import { removeLocalScanPhoto } from '../../lib/localScanPhotos';
+
+type AuthConfig = InternalAxiosRequestConfig & { skipAuth?: boolean };
 
 export interface ApiClientOptions {
   baseURL: string;
@@ -22,7 +34,8 @@ function toRequestError(err: unknown): ApiRequestError {
 export function createApiClient({ baseURL, getToken }: ApiClientOptions): AcneApi {
   const http: AxiosInstance = axios.create({ baseURL, timeout: 60_000 });
 
-  http.interceptors.request.use(async (config) => {
+  http.interceptors.request.use(async (config: AuthConfig) => {
+    if (config.skipAuth) return config;
     const token = await getToken();
     if (token) config.headers.set('Authorization', `Bearer ${token}`);
     return config;
@@ -37,32 +50,52 @@ export function createApiClient({ baseURL, getToken }: ApiClientOptions): AcneAp
   }
 
   return {
-    detect(image, opts = {}) {
+    async detect(image, opts = {}) {
       const form = new FormData();
       form.append('image', image);
       form.append('source', opts.source ?? 'web');
       form.append('input_method', opts.input_method ?? 'upload');
       form.append('mode', opts.mode ?? 'capture');
-      return call(() => http.post('/detect', form));
+      const skipAuth = opts.skipAuth ?? opts.mode === 'preview';
+      const raw = await call(() =>
+        http.post('/detect', form, { signal: opts.signal, skipAuth } as AuthConfig),
+      );
+      return normalizeDetectResponse(raw);
     },
-    analyze(image, opts = {}) {
+    async analyze(image, opts = {}) {
       const form = new FormData();
       form.append('image', image);
       form.append('source', opts.source ?? 'web');
       form.append('input_method', opts.input_method ?? 'upload');
       form.append('include_gradcam', String(opts.include_gradcam ?? false));
-      return call(() => http.post('/analyze', form, { signal: opts.signal }));
+      const raw = await call(() => http.post('/analyze', form, { signal: opts.signal }));
+      return normalizeAnalyzeResponse(raw);
     },
     async getGradcam(analysisId) {
       const res = await call<{ gradcam_png_base64: string }>(() => http.get(`/analyze/${analysisId}/gradcam`));
       return res.gradcam_png_base64;
     },
 
-    saveScan: (analysisId) => call(() => http.post('/scans', { analysis_id: analysisId })),
-    listScans: (page = 1, pageSize = 10) => call(() => http.get('/scans', { params: { page, page_size: pageSize } })),
-    getScan: (id) => call(() => http.get(`/scans/${id}`)),
-    async deleteScan(id) { await call(() => http.delete(`/scans/${id}`)); },
-    scanTrend: (limit = 20) => call(() => http.get('/scans/trend', { params: { limit } })),
+    async saveScan(analysisId) {
+      const raw = await call(() => http.post('/scans', { analysis_id: analysisId }));
+      return normalizeSaveScanResponse(raw);
+    },
+    async listScans(page = 1, pageSize = 10) {
+      const raw = await call(() => http.get('/scans', { params: { page, page_size: pageSize } }));
+      return normalizeScanListResponse(raw);
+    },
+    async getScan(id) {
+      const raw = await call(() => http.get(`/scans/${id}`));
+      return normalizeScanDetail(raw);
+    },
+    async deleteScan(id) {
+      await call(() => http.delete(`/scans/${id}`));
+      removeLocalScanPhoto(id);
+    },
+    async scanTrend(limit = 20) {
+      const raw = await call(() => http.get('/scans/trend', { params: { limit } }));
+      return normalizeTrendResponse(raw);
+    },
 
     recommend: (analysisId) => call(() => http.post('/chat/recommendation', { analysis_id: analysisId })),
     listConversations: (page = 1) => call(() => http.get('/chat/conversations', { params: { page } })),
@@ -73,7 +106,10 @@ export function createApiClient({ baseURL, getToken }: ApiClientOptions): AcneAp
 
     getMe: () => call(() => http.get('/me')),
     updateMe: (patch) => call(() => http.patch('/me', patch)),
-    getMyStats: () => call(() => http.get('/me/stats')),
+    async getMyStats() {
+      const raw = await call(() => http.get('/me/stats'));
+      return normalizeUserStats(raw);
+    },
 
     adminUsage: (r) => call(() => http.get('/admin/stats/usage', { params: r })),
     adminModel: (r) => call(() => http.get('/admin/stats/model', { params: r })),

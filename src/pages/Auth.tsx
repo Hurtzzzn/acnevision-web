@@ -6,7 +6,7 @@ import { useAuth } from '../store/auth';
 import { USE_MOCK } from '../lib/runtime';
 import { authPath, DEFAULT_AFTER_LOGIN, safeRedirect } from '../lib/redirect';
 import {
-  PASSWORD_MIN_LENGTH, validateEmail, validateLoginPassword, validateName, validateNewPassword,
+  getPasswordRulesStatus, validateEmail, validateLoginPassword, validateName, validateNewPassword,
 } from '../lib/authForm';
 import { ErrorBox } from '../components/ui';
 
@@ -118,14 +118,32 @@ function SampleAccounts({ onFill }: { onFill: (account: { email: string; passwor
   );
 }
 
-/** Live check for the new-password rule: neutral until met, then a calm blue tick. */
-function PasswordRule({ met }: { met: boolean }) {
-  const Icon = met ? Check : Circle;
+/** Live check for all new-password complexity rules: neutral until met, then a calm blue tick. */
+function PasswordChecklist({ password }: { password: string }) {
+  const status = getPasswordRulesStatus(password);
+  const rules = [
+    { key: 'minLength', label: c.fields.passwordRules.minLength, met: status.minLength },
+    { key: 'uppercase', label: c.fields.passwordRules.uppercase, met: status.uppercase },
+    { key: 'number', label: c.fields.passwordRules.number, met: status.number },
+    { key: 'special', label: c.fields.passwordRules.special, met: status.special },
+  ];
   return (
-    <span className={`inline-flex items-center gap-1.5 transition-colors duration-200 ${met ? 'text-primary-700' : 'text-ink-500'}`}>
-      <Icon className="h-3.5 w-3.5" aria-hidden />
-      {c.fields.passwordRule}
-    </span>
+    <ul className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
+      {rules.map((rule) => {
+        const Icon = rule.met ? Check : Circle;
+        return (
+          <li
+            key={rule.key}
+            className={`inline-flex items-center gap-1.5 text-[11px] transition-colors duration-200 ${
+              rule.met ? 'text-primary-700 font-medium' : 'text-ink-500'
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>{rule.label}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -165,7 +183,7 @@ function ModeTabs({ mode, redirectTo }: { mode: Mode; redirectTo: string | null 
 }
 
 function AuthForm({ mode, redirectTo }: { mode: Mode; redirectTo: string | null }) {
-  const { login, register } = useAuth();
+  const { login, register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const isRegister = mode === 'register';
   const copy = c[mode];
@@ -217,6 +235,8 @@ function AuthForm({ mode, redirectTo }: { mode: Mode; redirectTo: string | null 
     } else if (isRegister && /terdaftar|already|registered/i.test(err.message)) {
       setError('email', c.errors.emailTaken);
       refs.email.current?.focus();
+    } else if (isRegister && err.code === 'VALIDATION_ERROR' && err.message) {
+      setFormError(err.message);
     } else {
       setFormError(c.errors.generic);
     }
@@ -301,7 +321,7 @@ function AuthForm({ mode, redirectTo }: { mode: Mode; redirectTo: string | null 
           id="password" label={c.fields.password} icon={Lock} inputRef={refs.password}
           type={showPassword ? 'text' : 'password'} autoComplete={isRegister ? 'new-password' : 'current-password'}
           placeholder={c.fields.passwordPlaceholder} value={values.password} error={errors.password}
-          hint={isRegister ? <PasswordRule met={values.password.length >= PASSWORD_MIN_LENGTH} /> : undefined}
+          hint={isRegister ? <PasswordChecklist password={values.password} /> : undefined}
           onChange={(v) => change('password', v)} onBlur={() => blur('password')}
           labelAside={!isRegister && (
             <Link to="/reset-password" className="-my-2 inline-flex min-h-11 items-center rounded text-label-sm text-primary-600 hover:text-primary-700 hover:underline">
@@ -325,6 +345,28 @@ function AuthForm({ mode, redirectTo }: { mode: Mode; redirectTo: string | null 
         <button type="submit" className="btn-primary w-full py-3 text-base" disabled={busy} aria-busy={busy}>
           <SubmitLabel busy={busy} label={copy.submit} busyLabel={copy.submitting} />
         </button>
+
+        {!USE_MOCK && (
+          <div className="space-y-3 pt-1">
+            <div className="flex items-center gap-3 text-xs text-ink-500">
+              <span className="h-px flex-1 bg-border" />
+              <span>{c.orDivider}</span>
+              <span className="h-px flex-1 bg-border" />
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setFormError(null);
+                try { await loginWithGoogle(); }
+                catch (err) { setFormError(err instanceof ApiRequestError && err.message ? err.message : c.errors.generic); }
+              }}
+              className="btn-outline w-full py-3 text-sm font-semibold flex items-center justify-center gap-2"
+            >
+              <span>{c.google}</span>
+            </button>
+          </div>
+        )}
       </form>
 
       <p className="text-center">
@@ -401,6 +443,90 @@ export function ResetPassword() {
 
       <p className="text-center">
         <Link to="/login" className="font-semibold text-primary-600 hover:text-primary-700 hover:underline">{c.reset.back}</Link>
+      </p>
+    </AuthCard>
+  );
+}
+
+export function UpdatePassword() {
+  const { updatePassword } = useAuth();
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [formError, setFormError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pwRef = useRef<HTMLInputElement>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setFormError(null);
+    const message = validateNewPassword(password);
+    setError(message ?? undefined);
+    if (message) { pwRef.current?.focus(); return; }
+    setBusy(true);
+    try {
+      await updatePassword(password);
+      setDone(true);
+    } catch (err) {
+      setFormError(err instanceof ApiRequestError && err.message ? err.message : c.errors.generic);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthCard>
+      <header className="space-y-2">
+        <h1>{c.updatePassword.title}</h1>
+        {!done && <p>{c.updatePassword.lead}</p>}
+      </header>
+
+      {done ? (
+        <div className="space-y-4">
+          <p role="status" className="text-body-md text-ink-700">{c.updatePassword.done}</p>
+          <Link to={DEFAULT_AFTER_LOGIN} className="btn-primary w-full py-3">{c.updatePassword.doneAction}</Link>
+        </div>
+      ) : (
+        <form onSubmit={submit} noValidate className="space-y-2">
+          <Field
+            id="new-password"
+            label={c.fields.password}
+            icon={Lock}
+            inputRef={pwRef}
+            type={showPassword ? 'text' : 'password'}
+            autoComplete="new-password"
+            placeholder={c.fields.passwordPlaceholder}
+            value={password}
+            error={error}
+            hint={<PasswordChecklist password={password} />}
+            onChange={(v) => {
+              setPassword(v);
+              setFormError(null);
+              if (error) setError(validateNewPassword(v) ?? undefined);
+            }}
+            onBlur={() => { if (password) setError(validateNewPassword(password) ?? undefined); }}
+            trailing={(
+              <button
+                type="button"
+                onClick={() => setShowPassword((s) => !s)}
+                aria-label={showPassword ? c.fields.hide : c.fields.show}
+                className="absolute right-0.5 top-1/2 flex h-[42px] w-11 -translate-y-1/2 items-center justify-center rounded-control text-ink-500 transition-colors hover:bg-tint hover:text-ink-900"
+              >
+                {showPassword ? <EyeOff className="h-[18px] w-[18px]" aria-hidden /> : <Eye className="h-[18px] w-[18px]" aria-hidden />}
+              </button>
+            )}
+          />
+          {formError && <ErrorBox message={formError} />}
+          <button type="submit" className="btn-primary w-full py-3 text-base" disabled={busy} aria-busy={busy}>
+            <SubmitLabel busy={busy} label={c.updatePassword.submit} busyLabel={c.updatePassword.submitting} />
+          </button>
+        </form>
+      )}
+
+      <p className="text-center">
+        <Link to="/login" className="font-semibold text-primary-600 hover:text-primary-700 hover:underline">{c.updatePassword.back}</Link>
       </p>
     </AuthCard>
   );

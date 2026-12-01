@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './store/auth';
 import { Layout } from './components/Layout';
-import { RequireAdmin } from './components/guards';
+import { RequireAdmin, RequireAuth } from './components/guards';
 import { Spinner } from './components/ui';
 import Home from './pages/Home';
 import HowItWorks from './pages/HowItWorks';
@@ -11,7 +11,7 @@ import PhotoPreview from './pages/PhotoPreview';
 import Result from './pages/Result';
 import DetectResult from './pages/DetectResult';
 import About from './pages/About';
-import { Login, Register, ResetPassword } from './pages/Auth';
+import { Login, Register, ResetPassword, UpdatePassword } from './pages/Auth';
 import { DEFAULT_AFTER_LOGIN } from './lib/redirect';
 
 const CropPhoto = lazy(() => import('./pages/CropPhoto'));
@@ -59,18 +59,19 @@ export default function App() {
             <Route path="scan/analyzing" element={<Analyzing />} />
             <Route path="analysis/:analysisId" element={<Result />} />
             <Route path="detect-result" element={<DetectResult />} />
-            <Route path="compare" element={<Compare />} />
+            <Route path="compare" element={<RequireAuth><Compare /></RequireAuth>} />
             <Route path="about" element={<About />} />
             <Route path="login" element={<Login />} />
             <Route path="register" element={<Register />} />
             <Route path="reset-password" element={<ResetPassword />} />
+            <Route path="update-password" element={<UpdatePassword />} />
             <Route path="analyze" element={<Scan />} />
-            <Route path="dashboard" element={<UserDashboard />} />
+            <Route path="dashboard" element={<RequireAuth><UserDashboard /></RequireAuth>} />
             <Route path="history" element={<History />} />
-            <Route path="history/:scanId" element={<HistoryDetail />} />
+            <Route path="history/:scanId" element={<RequireAuth><HistoryDetail /></RequireAuth>} />
             <Route path="chat" element={<Chat />} />
-            <Route path="profile" element={<Profile />} />
-            <Route path="profile/delete-data" element={<DeleteData />} />
+            <Route path="profile" element={<RequireAuth><Profile /></RequireAuth>} />
+            <Route path="profile/delete-data" element={<RequireAuth><DeleteData /></RequireAuth>} />
             <Route path="*" element={<NotFound />} />
           </Route>
           <Route path="admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
