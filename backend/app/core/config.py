@@ -71,9 +71,16 @@ class Settings(BaseSettings):
     ACNE_MODEL_TIMEOUT_S: float = 60.0
     ACNE_MODEL_API_KEY: str = ""
 
+    # OpenAI-compatible chat-completions provider
+    CHAT_AI_BASE_URL: str = "https://api.openai.com/v1"
+    CHAT_AI_API_KEY: str = ""
+    CHAT_AI_MODEL: str = "gpt-4o-mini"
+    CHAT_AI_TIMEOUT_S: float = 30.0
+
     CLIENT_IP_HEADER: str = "CF-Connecting-IP"
     RATE_LIMIT_ANALYZE_PER_HOUR: int = 60
     RATE_LIMIT_CLASSIFY_PER_HOUR: int = 60
+    RATE_LIMIT_CHAT_PER_HOUR: int = 60
     RATE_LIMIT_DETECT_CAPTURE_GUEST_PER_HOUR: int = 20
     RATE_LIMIT_DETECT_CAPTURE_USER_PER_HOUR: int = 60
     RATE_LIMIT_DETECT_PREVIEW_GUEST_PER_HOUR: int = 240

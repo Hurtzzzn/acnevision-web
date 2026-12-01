@@ -24,7 +24,7 @@ FastAPI backend for **AcneVision AI**. User credentials are managed by Supabase 
 | **B3 — `/classify` and `/analyze`** | **Implemented, integration unverified** | `/classify` and `/analyze` use the configured MobileNetV4 weights and produce real class probabilities; `/analyze/{analysis_id}/gradcam` serves a user-scoped, memory-cached Grad-CAM for up to 30 minutes. Weights must be provisioned outside Git. |
 | **B4 — Scan persistence** | **Partial — web schema parity pending** | [`scan_db.py`](./app/models/scan_db.py) stores scan results in Supabase `scans` with lesions as JSON; it does not yet use the web backend's separate `lesions`/`inference_logs` tables or private `scan-images` storage workflow. |
 | **B5 — Hayashi severity** | **Implemented** | The backend thresholds match the instruction: zero → `null`, 1–5 → `mild`, 6–20 → `moderate`, 21–50 → `severe`, and >50 → `very_severe`. |
-| **B6 — Other endpoints** | **Partial** | `/scans`, `/scans/{id}`, `/scans/trend`, and Supabase-backed `/me`/user-admin routes exist. `/me/stats` is based on the user's Supabase scan history. There is no `/chat/*` implementation; `/admin/stats/usage`, `/admin/stats/model`, and `/admin/audit-logs` still return hard-coded sample data. |
+| **B6 — Other endpoints** | **Partial** | `/scans`, `/scans/{id}`, `/scans/trend`, Supabase-backed `/me`/user-admin routes, and authenticated AI chat routes exist. `/me/stats` is based on the user's Supabase scan history. `/admin/stats/usage`, `/admin/stats/model`, and `/admin/audit-logs` still return hard-coded sample data. |
 | **B7 — Model statistics** | **Partial** | `/api/v1/admin/model-stats` reads the model name and weight hash from the model server's `/health` and returns the documented fixed evaluation metrics. However, the separate legacy `/api/v1/admin/stats/model` endpoint still returns fabricated static metrics and a different model name. |
 | **B8 — Stable model URL** | **Partial** | `ACNE_MODEL_URL` is configurable, and admin-only `PUT /api/v1/admin/model-url` accepts an HTTPS URL. The override is in process memory and is lost on restart; a named tunnel or persisted configuration/webhook is still needed for a stable demo/production URL. |
 
@@ -78,6 +78,31 @@ protected API routes.
 The mobile app should send its current Supabase access token with each request.
 For long-running requests, refresh the token through the Supabase SDK and retry
 only after receiving HTTP 401.
+
+## 💬 AI chat
+
+The authenticated chat API uses Supabase to persist each user's conversations
+and messages, and calls an OpenAI-compatible chat-completions provider. Set
+`CHAT_AI_API_KEY`, `CHAT_AI_BASE_URL`, and `CHAT_AI_MODEL` in `backend/.env`;
+the provider key must remain server-side and must never be added to the mobile
+app or committed. For a compatible provider such as Gemini, set its documented
+OpenAI-compatible base URL and model name. Apply the chat tables in
+`supabase_schema.sql` before using these endpoints. Scan-based recommendations
+include classifier severity, lesion count, and available confidence metadata;
+low-confidence results are explicitly qualified in the assistant prompt.
+
+- `POST /api/v1/chat/recommendation` (`analysis_id`): create a scan-based
+  recommendation and conversation.
+- `GET /api/v1/chat/conversations?page=1`: list the signed-in user's chats.
+- `POST /api/v1/chat/conversations` (`scan_id`, optional `title`): create a chat.
+- `GET /api/v1/chat/conversations/{id}/messages`: load a chat and its scan summary.
+- `POST /api/v1/chat/conversations/{id}/messages` (`content`): generate and
+  store an assistant reply.
+- `DELETE /api/v1/chat/conversations/{id}`: delete the conversation and messages.
+
+Chat generation is limited by `RATE_LIMIT_CHAT_PER_HOUR` per user. If provider
+configuration is missing or the provider is unavailable, the API returns an
+explicit error instead of presenting a fabricated answer as AI output.
 
 ---
 

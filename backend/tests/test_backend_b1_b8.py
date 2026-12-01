@@ -357,6 +357,9 @@ class TestBackendB1ToB8(unittest.TestCase):
         self.assertEqual(body["classification"]["probabilities"]["moderate"], 0.82)
         self.assertEqual(body["model_info"]["classification"]["version"], "protein-acne-3")
         self.assertNotIn("detection_id", body)
+        saved_summary = self.test_repo.scans[-1]["summary"]
+        self.assertEqual(saved_summary["severity_confidence"], 0.82)
+        self.assertFalse(saved_summary["severity_is_low_confidence"])
 
         with patch("app.routers.detection.get_classifier", return_value=classifier):
             with patch(

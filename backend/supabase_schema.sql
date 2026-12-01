@@ -90,6 +90,45 @@ CREATE POLICY "Users can insert their own scans"
 GRANT SELECT, INSERT ON public.scans TO authenticated;
 GRANT SELECT, INSERT ON public.scans TO service_role;
 
+CREATE TABLE IF NOT EXISTS public.chat_conversations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+    scan_id text REFERENCES public.scans (id) ON DELETE SET NULL,
+    title text NOT NULL DEFAULT 'Konsultasi baru',
+    last_message_preview text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS chat_conversations_user_updated_at_idx
+    ON public.chat_conversations (user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS chat_conversations_scan_idx
+    ON public.chat_conversations (user_id, scan_id)
+    WHERE scan_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.chat_messages (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    conversation_id uuid NOT NULL,
+    user_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+    role text NOT NULL CHECK (role IN ('user', 'assistant')),
+    content text NOT NULL CHECK (length(content) BETWEEN 1 AND 5000),
+    is_fallback boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (conversation_id, user_id)
+        REFERENCES public.chat_conversations (id, user_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS chat_messages_conversation_created_at_idx
+    ON public.chat_messages (conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS chat_messages_user_created_at_idx
+    ON public.chat_messages (user_id, created_at DESC);
+
+ALTER TABLE public.chat_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.chat_conversations, public.chat_messages FROM anon, authenticated;
+GRANT ALL ON public.chat_conversations, public.chat_messages TO service_role;
+
 CREATE OR REPLACE FUNCTION public.get_scan_stats()
 RETURNS TABLE (total_scans bigint, unique_users bigint)
 LANGUAGE sql

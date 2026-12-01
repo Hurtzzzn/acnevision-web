@@ -185,6 +185,20 @@ class ScanRepository:
         rows = self._rows(response)
         return self._row_to_dict(rows[0]) if rows else None
 
+    def get_by_detection_id(self, detection_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        response = self._request(
+            "GET",
+            params={
+                "detection_id": f"eq.{detection_id}",
+                "user_id": f"eq.{user_id}",
+                "select": "*",
+                "limit": "1",
+            },
+            prefer="",
+        )
+        rows = self._rows(response)
+        return self._row_to_dict(rows[0]) if rows else None
+
     def list_by_user(
         self,
         user_id: str,
