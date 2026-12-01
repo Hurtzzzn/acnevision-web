@@ -71,11 +71,10 @@ class Settings(BaseSettings):
     ACNE_MODEL_TIMEOUT_S: float = 60.0
     ACNE_MODEL_API_KEY: str = ""
 
-    # OpenAI-compatible chat-completions provider
-    CHAT_AI_BASE_URL: str = "https://api.openai.com/v1"
-    CHAT_AI_API_KEY: str = ""
-    CHAT_AI_MODEL: str = "gpt-4o-mini"
-    CHAT_AI_TIMEOUT_S: float = 30.0
+    # Google Gemini Interactions API
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-4-hydrogen"
+    GEMINI_TIMEOUT_S: float = 30.0
 
     CLIENT_IP_HEADER: str = "CF-Connecting-IP"
     RATE_LIMIT_ANALYZE_PER_HOUR: int = 60

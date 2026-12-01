@@ -1,9 +1,12 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
+
+import httpx2
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from google.genai import _interactions_errors
 
 from app.core.config import get_settings
 from app.core.dependencies import get_current_user
@@ -182,7 +185,7 @@ def test_recommendation_creates_a_scan_linked_conversation(
 
 
 def test_chat_ai_requires_server_side_provider_key(monkeypatch):
-    monkeypatch.setattr(get_settings(), "CHAT_AI_API_KEY", "")
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "")
 
     with pytest.raises(HTTPException) as exc_info:
         chat_ai.reply("question", [])
@@ -191,20 +194,21 @@ def test_chat_ai_requires_server_side_provider_key(monkeypatch):
     assert exc_info.value.detail["error"]["code"] == "CHAT_AI_NOT_CONFIGURED"
 
 
-def test_chat_ai_calls_openai_compatible_provider(monkeypatch):
+def test_chat_ai_calls_gemini_interactions_api(monkeypatch):
     settings = get_settings()
-    monkeypatch.setattr(settings, "CHAT_AI_API_KEY", "test-key")
-    monkeypatch.setattr(settings, "CHAT_AI_BASE_URL", "https://provider.example/v1/")
-    monkeypatch.setattr(settings, "CHAT_AI_MODEL", "test-model")
-    monkeypatch.setattr(settings, "CHAT_AI_TIMEOUT_S", 12.0)
-    response = httpx.Response(
-        200,
-        json={"choices": [{"message": {"content": "  A helpful reply.  "}}]},
-    )
-    with patch("app.services.chat_service.httpx.post", return_value=response) as post:
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "test-model")
+    monkeypatch.setattr(settings, "GEMINI_TIMEOUT_S", 12.0)
+    sdk_client = MagicMock()
+    sdk_client.__enter__.return_value = sdk_client
+    sdk_client.interactions.create.return_value.output_text = "  A helpful reply.  "
+    with patch("app.services.chat_service.genai.Client", return_value=sdk_client) as client:
         result = chat_ai.reply(
             "Question",
-            [{"role": "user", "content": "Previous question"}],
+            [
+                {"role": "user", "content": "Previous question"},
+                {"role": "assistant", "content": "Previous answer"},
+            ],
             {
                 "total_lesions": 4,
                 "severity": "mild",
@@ -214,19 +218,113 @@ def test_chat_ai_calls_openai_compatible_provider(monkeypatch):
         )
 
     assert result == "A helpful reply."
-    args, kwargs = post.call_args
-    assert args == ("https://provider.example/v1/chat/completions",)
-    assert kwargs["headers"]["Authorization"] == "Bearer test-key"
-    assert kwargs["json"]["model"] == "test-model"
-    system_prompt = kwargs["json"]["messages"][0]["content"]
+    client.assert_called_once()
+    assert client.call_args.kwargs["api_key"] == "test-key"
+    assert client.call_args.kwargs["http_options"].timeout == 12_000
+    kwargs = sdk_client.interactions.create.call_args.kwargs
+    assert kwargs["model"] == "test-model"
+    assert kwargs["store"] is False
+    assert kwargs["generation_config"] == {"max_output_tokens": 500}
+    system_prompt = kwargs["system_instruction"]
     assert "Tingkat keparahan dari model AI: Ringan." in system_prompt
     assert "Keyakinan model: 44%." in system_prompt
     assert "penilaiannya kurang pasti" in system_prompt
-    assert kwargs["json"]["messages"][-2] == {
-        "role": "user",
-        "content": "Previous question",
+    assert kwargs["input"] == [
+        {
+            "type": "user_input",
+            "content": [{"type": "text", "text": "Previous question"}],
+        },
+        {
+            "type": "model_output",
+            "content": [{"type": "text", "text": "Previous answer"}],
+        },
+        {
+            "type": "user_input",
+            "content": [{"type": "text", "text": "Question"}],
+        },
+    ]
+
+
+def test_chat_ai_reports_transport_error_type(monkeypatch):
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "test-key")
+    sdk_client = MagicMock()
+    sdk_client.__enter__.return_value = sdk_client
+    sdk_client.interactions.create.side_effect = _interactions_errors.APIConnectionError(
+        message="Connection error.",
+        request=httpx2.Request(
+            "POST", "https://generativelanguage.googleapis.com/v1/interactions"
+        ),
+    )
+
+    with patch("app.services.chat_service.genai.Client", return_value=sdk_client):
+        with pytest.raises(HTTPException) as exc_info:
+            chat_ai.reply("question", [])
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail["error"]["code"] == "CHAT_AI_UNAVAILABLE"
+    assert exc_info.value.detail["error"]["details"] == {
+        "transport_error": "APIConnectionError"
     }
-    assert kwargs["timeout"] == 12.0
+
+
+def test_chat_ai_sanitizes_gemini_provider_errors(monkeypatch):
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "test-key")
+    sdk_client = MagicMock()
+    sdk_client.__enter__.return_value = sdk_client
+    provider_error = _interactions_errors.APIError(
+        "provider details",
+        request=httpx2.Request(
+            "POST", "https://generativelanguage.googleapis.com/v1/interactions"
+        ),
+        body={
+            "error": {
+                "code": 429,
+                "status": "RESOURCE_EXHAUSTED",
+                "message": "provider details",
+            }
+        },
+    )
+    provider_error.status_code = 429
+    sdk_client.interactions.create.side_effect = provider_error
+
+    with patch("app.services.chat_service.genai.Client", return_value=sdk_client):
+        with pytest.raises(HTTPException) as exc_info:
+            chat_ai.reply("question", [])
+
+    assert exc_info.value.status_code == 429
+    assert exc_info.value.detail["error"]["code"] == "CHAT_AI_RATE_LIMITED"
+    assert exc_info.value.detail["error"]["details"] == {
+        "provider_status": 429,
+        "provider_reason": "RESOURCE_EXHAUSTED",
+    }
+    assert "provider details" not in str(exc_info.value.detail)
+
+
+def test_chat_ai_reports_upstream_service_unavailable(monkeypatch):
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "test-key")
+    sdk_client = MagicMock()
+    sdk_client.__enter__.return_value = sdk_client
+    provider_error = _interactions_errors.APIError(
+        "provider details",
+        request=httpx2.Request(
+            "POST", "https://generativelanguage.googleapis.com/v1/interactions"
+        ),
+        body={"error": {"code": 503, "message": "provider details"}},
+    )
+    provider_error.status_code = 503
+    sdk_client.interactions.create.side_effect = provider_error
+
+    with patch("app.services.chat_service.genai.Client", return_value=sdk_client):
+        with pytest.raises(HTTPException) as exc_info:
+            chat_ai.reply("question", [])
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail["error"]["code"] == "CHAT_AI_PROVIDER_UNAVAILABLE"
+    assert exc_info.value.detail["error"]["details"] == {
+        "provider_status": 503,
+        "provider_reason": "SERVICE_UNAVAILABLE",
+    }
+    assert "provider details" not in str(exc_info.value.detail)
 
 
 def test_scan_context_distinguishes_missing_scan_and_zero_lesions():
