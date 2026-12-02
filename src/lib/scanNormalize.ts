@@ -217,7 +217,15 @@ export function normalizeScanDetail(raw: unknown): ScanDetail {
   }
 
   const remoteImage = typeof r.image_url === 'string' ? r.image_url : '';
-  const localPhoto = remoteImage ? null : getLocalScanPhoto(scanId) ?? getLocalScanPhoto(analysisId);
+  const localPhoto = getLocalScanPhoto(scanId) ?? getLocalScanPhoto(analysisId);
+  if (classification) {
+    if (!classification.gradcam_png_base64 && localPhoto?.gradcamBase64) {
+      classification = { ...classification, gradcam_png_base64: localPhoto.gradcamBase64 };
+    }
+    if (localPhoto?.probabilities) {
+      classification = { ...classification, probabilities: localPhoto.probabilities };
+    }
+  }
 
   const modelInfoRaw = isRecord(r.model_info) ? r.model_info : {};
   const detInfo = isRecord(modelInfoRaw.detection) ? modelInfoRaw.detection : {};

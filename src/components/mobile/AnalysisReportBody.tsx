@@ -1,21 +1,38 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  CircleDashed,
   CircleHelp,
   Droplets,
+  Focus,
   Info,
-  Layers,
+  Lock,
+  Minus,
+  Plus,
+  RefreshCw,
   ScanFace,
   ShieldCheck,
   Sun,
 } from 'lucide-react';
 import {
-  LOW_CONFIDENCE_THRESHOLD,
+  COPY,
   SEVERITY_META,
+  severityMismatch,
   type DetectedLesion,
   type Severity,
 } from '@acnevision/shared';
+import { api } from '../../lib/runtime';
+import { errMessage } from '../../lib/errors';
 import { isLowConfidence, sortByConfidence } from '../../lib/detection';
+import { patchLocalScanGradcam } from '../../lib/localScanPhotos';
+import { useUi } from '../../store/ui';
+import { DetectedImage } from '../DetectedImage';
+import { fitLesions, ZOOM_STEPS } from '../PhotoTools';
+import { HeatmapKey, ProbabilityBars } from '../ClassParts';
 import { SeverityScale } from '../SeverityScale';
+import { Spinner } from '../ui';
+
+type ViewTab = 'original' | 'boxes' | 'gradcam';
 
 export interface AnalysisReportBodyProps {
   photoUrl: string;
@@ -23,8 +40,11 @@ export interface AnalysisReportBodyProps {
   total: number;
   severity: Severity | null;
   isEstimate: boolean;
+  analysisId?: string | null;
+  aspect?: number;
   modelConfidence?: number | null;
   modelIsLowConfidence?: boolean;
+  probabilities?: Record<Severity, number> | null;
   gradcamBase64?: string | null;
   recommendationNote?: string | null;
 }
@@ -43,10 +63,12 @@ function severitySummaryText(severity: Severity | null, total: number): string {
   return 'Area yang terindikasi jerawat terlihat pada foto.';
 }
 
+const R = COPY.result;
+
 /**
- * Shared analysis result report used by both DetectResult and HistoryDetail:
- * numbered photo boxes, 4-segment SeverityScale, sorted 3-column "Daftar jerawat" grid
- * with "kurang pasti" flags, and gentle skincare next steps.
+ * Unified mobile analysis body matching the tabbed photo viewer (Asli | Kotak Deteksi | Grad-CAM),
+ * HeatmapKey legend, 4-segment SeverityScale, ProbabilityBars ("Peluang tiap tingkat"),
+ * sorted 3-column "Daftar jerawat" grid, and gentle skincare tips.
  */
 export function AnalysisReportBody({
   photoUrl,
@@ -54,154 +76,322 @@ export function AnalysisReportBody({
   total,
   severity,
   isEstimate,
+  analysisId,
+  aspect,
   modelConfidence,
   modelIsLowConfidence,
+  probabilities,
   gradcamBase64,
   recommendationNote,
 }: AnalysisReportBodyProps) {
+  const toast = useUi((s) => s.toast);
+  const [tab, setTab] = useState<ViewTab>('boxes');
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
-  const [showGradcam, setShowGradcam] = useState(false);
+  const [zoomIdx, setZoomIdx] = useState(0);
+  const [focus, setFocus] = useState<{ cx: number; cy: number; key: number } | null>(null);
+
+  const [cam, setCam] = useState<string | null>(gradcamBase64 ?? null);
+  const [camLoading, setCamLoading] = useState(false);
+  const [camError, setCamError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCam(gradcamBase64 ?? null);
+    setCamError(null);
+  }, [gradcamBase64, analysisId]);
 
   const sortedLesions = useMemo(() => sortByConfidence(lesions), [lesions]);
+  const fit = useMemo(() => (lesions.length > 0 ? fitLesions(lesions) : null), [lesions]);
+  const zoom = ZOOM_STEPS[zoomIdx];
+
   const sevLabel = severityLabelId(severity, total);
-  const sevColors = severity && total > 0
-    ? SEVERITY_META[severity]
-    : { bg: '#ECFDF5', text: '#047857' };
+  const sevColors =
+    severity && total > 0
+      ? SEVERITY_META[severity]
+      : { bg: '#ECFDF5', text: '#047857' };
 
   const showDoctorWarning =
     total > 0 && (severity === 'moderate' || severity === 'severe' || severity === 'very_severe');
 
-  return (
-    <div className="space-y-5">
-      {/* Top Summary Card: Scanned Photo + Level */}
-      <div className="flex gap-4 items-center">
-        <div className="relative w-32 h-40 sm:w-36 sm:h-44 rounded-[22px] overflow-hidden bg-slate-100 shrink-0 shadow-xs border border-slate-100">
-          {photoUrl ? (
-            <>
-              <img
-                src={photoUrl}
-                alt="Foto pemindaian"
-                className="w-full h-full object-cover object-top"
-              />
-              {showGradcam && gradcamBase64 && (
-                <img
-                  src={`data:image/png;base64,${gradcamBase64}`}
-                  alt="Peta area perhatian AI"
-                  className="pointer-events-none absolute inset-0 w-full h-full object-cover object-top opacity-75"
-                />
-              )}
-              {lesions.map((l) => {
-                const active = selectedIdx === l.idx;
-                const low = isLowConfidence(l);
-                return (
-                  <button
-                    key={l.idx}
-                    type="button"
-                    onClick={() => setSelectedIdx((cur) => (cur === l.idx ? null : l.idx))}
-                    aria-label={`Jerawat ${l.idx + 1}, keyakinan ${Math.round(l.det_confidence * 100)}%`}
-                    style={{
-                      left: `${l.bbox.x1 * 100}%`,
-                      top: `${l.bbox.y1 * 100}%`,
-                      width: `${Math.max(6, (l.bbox.x2 - l.bbox.x1) * 100)}%`,
-                      height: `${Math.max(6, (l.bbox.y2 - l.bbox.y1) * 100)}%`,
-                      borderStyle: low ? 'dashed' : 'solid',
-                    }}
-                    className={`absolute rounded-[3px] transition-all ${
-                      active
-                        ? 'z-20 border-2 border-[#2563EB] bg-blue-500/25 shadow-sm'
-                        : 'z-10 border-[1.5px] border-[#4F46E5] bg-indigo-500/10'
-                    }`}
-                  >
-                    <span
-                      className={`tnum absolute -top-2 -right-2 w-3.5 h-3.5 rounded-full text-[8px] font-bold flex items-center justify-center leading-none shadow-xs ${
-                        active
-                          ? 'bg-[#2563EB] text-white'
-                          : 'bg-white/95 text-[#1E3A8A] ring-1 ring-[#4F46E5]/80'
-                      }`}
-                    >
-                      {l.idx + 1}
-                    </span>
-                  </button>
-                );
-              })}
+  const showMismatchNote =
+    !isEstimate && severity != null && total > 0 && severityMismatch(total, severity);
 
-              {gradcamBase64 && (
+  const loadGradcam = async () => {
+    if (cam || !analysisId || isEstimate || total === 0) return;
+    setCamLoading(true);
+    setCamError(null);
+    try {
+      const fetched = await api.getGradcam(analysisId);
+      setCam(fetched);
+      patchLocalScanGradcam(analysisId, fetched);
+    } catch (e) {
+      const msg = errMessage(e, R.gradcamFailed);
+      setCamError(msg);
+      toast(msg, 'error');
+    } finally {
+      setCamLoading(false);
+    }
+  };
+
+  const handleTabChange = (next: ViewTab) => {
+    setTab(next);
+    if (next === 'gradcam' && !isEstimate && total > 0 && !cam && !camLoading) {
+      void loadGradcam();
+    }
+  };
+
+  const handleSelectLesion = (idx: number) => {
+    setTab('boxes');
+    setFocus(null);
+    setSelectedIdx((cur) => (cur === idx ? null : idx));
+  };
+
+  const stepZoom = (delta: number) => {
+    setFocus(null);
+    setZoomIdx((cur) => Math.max(0, Math.min(ZOOM_STEPS.length - 1, cur + delta)));
+  };
+
+  const handleFocusLesions = () => {
+    if (!fit) return;
+    setTab('boxes');
+    setZoomIdx(fit.zoomIdx);
+    setFocus({ cx: fit.cx, cy: fit.cy, key: Date.now() });
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Photo Card with 3 Tabs (Asli | Kotak Deteksi | Grad-CAM) */}
+      <div className="rounded-[24px] overflow-hidden border border-slate-100 bg-white shadow-xs">
+        <div className="px-3 py-2.5 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label={R.tabsLabel}
+            className="inline-flex rounded-xl bg-slate-100 p-1"
+          >
+            {(
+              [
+                { id: 'original', label: R.tabOriginal },
+                { id: 'boxes', label: R.tabBoxes },
+                { id: 'gradcam', label: R.tabGradcam },
+              ] as const
+            ).map((t) => {
+              const active = tab === t.id;
+              return (
                 <button
+                  key={t.id}
                   type="button"
-                  onClick={() => setShowGradcam((v) => !v)}
-                  className={`absolute top-2 right-2 z-30 rounded-full px-2 py-0.5 text-[9px] font-bold backdrop-blur-xs flex items-center gap-1 shadow-xs ${
-                    showGradcam
-                      ? 'bg-[#2563EB] text-white'
-                      : 'bg-white/90 text-slate-700'
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleTabChange(t.id)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
+                    active
+                      ? 'bg-white text-[#2563EB] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Layers className="w-2.5 h-2.5" aria-hidden />
-                  <span>Peta AI</span>
+                  <span>{t.label}</span>
+                  {t.id === 'gradcam' && isEstimate && (
+                    <Lock className="w-3 h-3 text-slate-400" aria-hidden />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {photoUrl && (
+            <div className="flex items-center gap-1">
+              {fit && (
+                <button
+                  type="button"
+                  onClick={handleFocusLesions}
+                  disabled={fit.zoomIdx === 0 && zoomIdx === 0}
+                  title={COPY.detectResult.focus}
+                  aria-label={COPY.detectResult.focus}
+                  className="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40"
+                >
+                  <Focus className="w-3.5 h-3.5" />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => stepZoom(-1)}
+                disabled={zoomIdx === 0}
+                aria-label={COPY.detectResult.zoomOut}
+                className="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="tnum text-[10px] font-semibold text-slate-600 w-9 text-center">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => stepZoom(1)}
+                disabled={zoomIdx === ZOOM_STEPS.length - 1}
+                aria-label={COPY.detectResult.zoomIn}
+                className="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
 
-              <div className="pointer-events-none absolute bottom-2 left-2 z-20 bg-white/95 backdrop-blur-xs px-2 py-0.5 rounded-md shadow-xs">
-                <span className="text-[9px] font-bold text-slate-800">Foto pemindaian</span>
-              </div>
+        {/* Main Photo Stage */}
+        <div className="relative bg-slate-100">
+          {photoUrl ? (
+            <>
+              <DetectedImage
+                src={photoUrl}
+                lesions={lesions}
+                alt={R.imageAlt}
+                aspect={aspect}
+                showBoxes={tab === 'boxes'}
+                heatmap={tab === 'gradcam' && !isEstimate ? cam : null}
+                zoom={zoom}
+                activeIdx={selectedIdx}
+                selectedIdx={selectedIdx}
+                focus={focus}
+                onSelect={handleSelectLesion}
+                onPinch={stepZoom}
+              />
+
+              {tab === 'gradcam' && isEstimate && (
+                <div className="absolute inset-0 bg-slate-900/55 backdrop-blur-xs flex flex-col items-center justify-center p-5 text-center text-white gap-2.5 z-30">
+                  <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <p className="text-xs font-bold leading-snug max-w-[230px]">
+                    Visualisasi Grad-CAM tersedia setelah masuk akun
+                  </p>
+                  <Link
+                    to="/login"
+                    className="bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-xl shadow-md"
+                  >
+                    Masuk sekarang
+                  </Link>
+                </div>
+              )}
+
+              {tab === 'gradcam' && !isEstimate && camLoading && (
+                <div className="absolute inset-0 bg-white/75 backdrop-blur-xs flex items-center justify-center z-30">
+                  <Spinner label={R.gradcamLoading} />
+                </div>
+              )}
             </>
           ) : (
-            <div className="w-full h-full bg-[#EEF4FF]/70 flex flex-col items-center justify-center p-3 text-center gap-1.5">
-              <div className="w-10 h-10 rounded-full bg-white text-[#2563EB] flex items-center justify-center shadow-xs">
-                <ScanFace className="w-5 h-5" aria-hidden />
+            <div className="aspect-[4/3] bg-[#EEF4FF]/70 flex flex-col items-center justify-center p-5 text-center gap-2">
+              <div className="w-12 h-12 rounded-full bg-white text-[#2563EB] flex items-center justify-center shadow-xs">
+                <ScanFace className="w-6 h-6" aria-hidden />
               </div>
-              <p className="text-[10px] font-semibold text-slate-700 leading-tight">
-                Foto dijaga privat
-              </p>
-              <p className="text-[9px] text-slate-500 leading-tight">
-                Tidak disimpan di server
+              <p className="text-xs font-bold text-slate-800">Foto dijaga privat</p>
+              <p className="text-[11px] text-slate-500 max-w-[220px]">
+                Server tidak menyimpan gambar wajah. Ringkasan analisis dan daftar titik jerawat tetap tampil di bawah.
               </p>
             </div>
           )}
         </div>
 
-        <div className="flex-1 min-w-0 space-y-1">
-          <p className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-            {isEstimate ? 'ESTIMASI TINGKAT' : 'TINGKAT KEPARAHAN AI'}
-          </p>
-          <span
-            className="inline-block text-xs font-bold px-3 py-0.5 rounded-full"
-            style={{ backgroundColor: sevColors.bg, color: sevColors.text }}
-          >
-            {sevLabel}
-          </span>
-
-          <div className="pt-1">
-            <span className="text-3xl font-black text-slate-900 tracking-tight tnum">
-              {total}
-            </span>
-            <span className="text-xs text-slate-500 font-normal ml-1.5">jerawat</span>
-          </div>
-
-          <p className="text-xs text-slate-500 leading-snug pt-0.5">
-            {severitySummaryText(severity, total)}
-          </p>
-
-          {!isEstimate && modelConfidence != null && total > 0 && (
-            <p className="text-[10px] font-medium text-slate-500 tnum">
-              Keyakinan tingkat AI: {Math.round(modelConfidence * 100)}%
-              {modelIsLowConfidence ? ' (kurang pasti)' : ''}
-            </p>
+        {/* Dynamic Footer / Grad-CAM Key */}
+        <div className="px-3.5 py-3 bg-[#F8FAFC] border-t border-slate-100 text-[11px] text-slate-600">
+          {tab === 'gradcam' ? (
+            isEstimate ? (
+              <p>Grad-CAM menunjukkan bagian foto yang memengaruhi penilaian tingkat keparahan model AI.</p>
+            ) : total === 0 ? (
+              <p>Tidak ada jerawat terdeteksi sehingga peta Grad-CAM tidak dibuat.</p>
+            ) : camError ? (
+              <div className="flex items-center justify-between gap-2 text-red-600">
+                <span className="truncate">{camError}</span>
+                <button
+                  type="button"
+                  onClick={loadGradcam}
+                  className="inline-flex items-center gap-1 font-semibold text-[#2563EB] shrink-0 hover:underline"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Coba lagi</span>
+                </button>
+              </div>
+            ) : (
+              <div>
+                <p>{R.gradcamNote}</p>
+                <HeatmapKey compact />
+                <p className="mt-1.5 text-[10px] text-slate-500 leading-snug">
+                  Grad-CAM bukan penunjuk lokasi jerawat; lokasi jerawat ditunjukkan oleh kotak pada tab Kotak Deteksi.
+                </p>
+              </div>
+            )
+          ) : tab === 'boxes' ? (
+            <p>{R.legend}</p>
+          ) : (
+            <p>Foto asli tanpa kotak penanda deteksi.</p>
           )}
         </div>
       </div>
 
-      {/* 4-Segment Severity Scale Bar */}
-      {severity && total > 0 ? (
-        <div className="pt-0.5">
-          <SeverityScale severity={severity} total={isEstimate ? total : undefined} />
+      {/* Count + Severity + Scale Card */}
+      <div className="bg-white rounded-[22px] p-4 border border-slate-100 shadow-xs space-y-3">
+        <div>
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-2xl font-black text-[#2563EB] tracking-tight tnum">
+              {total}
+            </span>
+            <span className="text-base font-bold text-slate-900">jerawat terdeteksi</span>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            {isEstimate ? COPY.severityNote : COPY.lesionCountNote}
+          </p>
         </div>
-      ) : (
-        <div className="bg-emerald-50/70 rounded-2xl px-4 py-3 border border-emerald-100 text-xs text-emerald-800">
-          Tidak ada titik jerawat yang terdeteksi AI. Hasil dipengaruhi cahaya dan sudut wajah.
-        </div>
+
+        {severity && total > 0 ? (
+          <div className="space-y-3 pt-1 border-t border-slate-100">
+            <p className="text-[11px] font-semibold text-slate-500">
+              {isEstimate ? COPY.detectResult.severityTitle : R.severityTitle}
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span
+                className="inline-block text-xs font-bold px-3 py-1 rounded-full"
+                style={{ backgroundColor: sevColors.bg, color: sevColors.text }}
+              >
+                {sevLabel}
+              </span>
+              {!isEstimate && modelConfidence != null && (
+                <span className="tnum text-xs font-bold text-slate-800">
+                  {R.confidenceValue(Math.round(modelConfidence * 100))}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 leading-snug">
+              {severitySummaryText(severity, total)}
+            </p>
+            <SeverityScale severity={severity} total={isEstimate ? total : undefined} />
+            {!isEstimate && modelIsLowConfidence && (
+              <p className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                <CircleDashed className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                <span>{COPY.lowConf}</span>
+              </p>
+            )}
+            {showMismatchNote && (
+              <p className="flex items-start gap-2 text-[11px] text-slate-600">
+                <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-500" aria-hidden />
+                <span>{COPY.severityMismatchNote}</span>
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="bg-emerald-50/70 rounded-xl px-3.5 py-2.5 border border-emerald-100 text-xs text-emerald-800">
+            Tidak ada titik jerawat yang terdeteksi AI. Hasil dipengaruhi cahaya dan sudut wajah.
+          </div>
+        )}
+      </div>
+
+      {/* Peluang Tiap Tingkat (ProbabilityBars matching Screenshot bottom-right) */}
+      {!isEstimate && probabilities && severity && total > 0 && (
+        <section className="bg-white rounded-[22px] p-4 border border-slate-100 shadow-xs space-y-3">
+          <h2 className="text-sm font-bold text-slate-900">{R.probabilitiesTitle}</h2>
+          <ProbabilityBars probabilities={probabilities} selected={severity} />
+        </section>
       )}
 
-      {/* Daftar jerawat (3-column numbered confidence grid, matching Screenshot 5 left) */}
+      {/* Daftar jerawat (3-column numbered confidence grid) */}
       <div className="space-y-2.5 pt-1">
         <div className="flex items-center justify-between">
           <h2 className="text-[15px] font-bold text-slate-900">Daftar jerawat</h2>
@@ -216,12 +406,12 @@ export function AnalysisReportBody({
               {sortedLesions.map((l) => {
                 const active = selectedIdx === l.idx;
                 const pct = Math.round(l.det_confidence * 100);
-                const low = l.det_confidence < LOW_CONFIDENCE_THRESHOLD;
+                const low = isLowConfidence(l);
                 return (
                   <button
                     key={l.idx}
                     type="button"
-                    onClick={() => setSelectedIdx((cur) => (cur === l.idx ? null : l.idx))}
+                    onClick={() => handleSelectLesion(l.idx)}
                     aria-pressed={active}
                     aria-label={`Jerawat ${l.idx + 1}, keyakinan ${pct}%${low ? ', kurang pasti' : ''}`}
                     className={`w-full rounded-xl px-1.5 py-1.5 text-left transition-colors ${
@@ -259,7 +449,7 @@ export function AnalysisReportBody({
               })}
             </div>
             <p className="text-[10px] text-slate-400 leading-snug">
-              Persentase adalah keyakinan AI per titik. Ketuk item untuk menyorot kotak pada foto.
+              Persentase adalah keyakinan AI per titik. Ketuk item untuk menyorot kotak pada tab Kotak Deteksi.
             </p>
           </>
         ) : (

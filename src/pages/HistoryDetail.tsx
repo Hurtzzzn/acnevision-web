@@ -118,8 +118,15 @@ export default function HistoryDetail() {
           total={total}
           severity={severity}
           isEstimate={isEstimate}
+          analysisId={scan.analysis_id}
+          aspect={
+            scan.image?.width && scan.image?.height
+              ? scan.image.width / scan.image.height
+              : undefined
+          }
           modelConfidence={scan.classification?.confidence ?? null}
           modelIsLowConfidence={scan.classification?.is_low_confidence}
+          probabilities={scan.classification?.probabilities ?? null}
           gradcamBase64={scan.classification?.gradcam_png_base64 ?? null}
           recommendationNote={scan.recommendation}
         />

@@ -161,8 +161,15 @@ export default function DetectResult() {
           total={total}
           severity={severity}
           isEstimate={isEstimate}
+          analysisId={analysis?.analysis_id ?? fallbackScan?.analysis_id ?? null}
+          aspect={
+            activeData?.image?.width && activeData?.image?.height
+              ? activeData.image.width / activeData.image.height
+              : undefined
+          }
           modelConfidence={analysis?.classification?.confidence ?? fallbackScan?.classification?.confidence ?? null}
           modelIsLowConfidence={analysis?.classification?.is_low_confidence ?? fallbackScan?.classification?.is_low_confidence}
+          probabilities={analysis?.classification?.probabilities ?? fallbackScan?.classification?.probabilities ?? null}
           gradcamBase64={analysis?.classification?.gradcam_png_base64 ?? fallbackScan?.classification?.gradcam_png_base64 ?? null}
           recommendationNote={fallbackScan?.recommendation ?? null}
         />

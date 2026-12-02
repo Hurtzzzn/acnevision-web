@@ -4,6 +4,8 @@
  * keeping bounded compressed copies in localStorage allows Beranda, Riwayat, Detail, and Compare on the
  * same device to show real scan photos cleanly.
  */
+import type { Severity } from '../shared/types/api';
+
 const STORAGE_KEY = 'acv.localScanPhotos.v1';
 const MAX_ENTRIES = 12;
 
@@ -13,6 +15,8 @@ export interface LocalScanPhotoEntry {
   analysisId?: string;
   thumbUrl: string;
   imageUrl: string;
+  gradcamBase64?: string | null;
+  probabilities?: Record<Severity, number> | null;
   savedAt: number;
 }
 
@@ -49,6 +53,15 @@ function writeAll(entries: LocalScanPhotoEntry[]): void {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
       return;
     } catch {
+      // Strip heavy gradcam data on older entries first, then newest if needed, before evicting photos
+      if (trimmed.some((x, idx) => idx > 0 && x.gradcamBase64)) {
+        trimmed = trimmed.map((x, idx) => (idx > 0 ? { ...x, gradcamBase64: undefined } : x));
+        continue;
+      }
+      if (trimmed.some((x) => x.gradcamBase64)) {
+        trimmed = trimmed.map((x) => ({ ...x, gradcamBase64: undefined }));
+        continue;
+      }
       if (trimmed.length <= 1) {
         try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
         return;
@@ -66,12 +79,40 @@ export function saveLocalScanPhoto(entry: Omit<LocalScanPhotoEntry, 'savedAt'>):
   writeAll([{ ...entry, savedAt: Date.now() }, ...current]);
 }
 
-export function getLocalScanPhoto(scanOrAnalysisId: string): { thumbUrl: string; imageUrl: string } | null {
+export function patchLocalScanGradcam(scanOrAnalysisId: string, gradcamBase64: string): void {
+  if (!scanOrAnalysisId || !gradcamBase64) return;
+  const current = readAll();
+  let changed = false;
+  const next = current.map((x) => {
+    if (x.scanId === scanOrAnalysisId || x.analysisId === scanOrAnalysisId) {
+      changed = true;
+      return { ...x, gradcamBase64 };
+    }
+    return x;
+  });
+  if (changed) writeAll(next);
+}
+
+export function getLocalScanPhoto(
+  scanOrAnalysisId: string,
+): {
+  thumbUrl: string;
+  imageUrl: string;
+  gradcamBase64: string | null;
+  probabilities: Record<Severity, number> | null;
+} | null {
   if (!scanOrAnalysisId) return null;
   const match = readAll().find(
     (x) => x.scanId === scanOrAnalysisId || x.analysisId === scanOrAnalysisId,
   );
-  return match ? { thumbUrl: match.thumbUrl, imageUrl: match.imageUrl } : null;
+  return match
+    ? {
+        thumbUrl: match.thumbUrl,
+        imageUrl: match.imageUrl,
+        gradcamBase64: match.gradcamBase64 ?? null,
+        probabilities: match.probabilities ?? null,
+      }
+    : null;
 }
 
 export function removeLocalScanPhoto(scanOrAnalysisId: string): void {

@@ -59,6 +59,7 @@ export default function Analyzing() {
           const res = await api.analyze(photo.file, {
             source: 'mobile',
             input_method: inputMethod,
+            include_gradcam: true,
             signal: controller.signal,
           });
           if (controller.signal.aborted) return;
@@ -71,6 +72,8 @@ export default function Analyzing() {
 
           let thumbUrl = '';
           let cachedUrl = '';
+          const gradcamBase64 = res.classification?.gradcam_png_base64 ?? null;
+          const probabilities = res.classification?.probabilities ?? null;
           try {
             [thumbUrl, cachedUrl] = await Promise.all([
               toStoredImage(photo.file, 240, 0.72),
@@ -82,6 +85,8 @@ export default function Analyzing() {
               analysisId: res.analysis_id,
               thumbUrl,
               imageUrl: cachedUrl,
+              gradcamBase64,
+              probabilities,
             });
           } catch {
             // Ignore local storage quota errors
@@ -98,6 +103,8 @@ export default function Analyzing() {
                   analysisId: res.analysis_id,
                   thumbUrl,
                   imageUrl: cachedUrl,
+                  gradcamBase64,
+                  probabilities,
                 });
               }
             } catch {
@@ -117,6 +124,8 @@ export default function Analyzing() {
                     analysisId: res.analysis_id,
                     thumbUrl,
                     imageUrl: cachedUrl,
+                    gradcamBase64,
+                    probabilities,
                   });
                 }
               }

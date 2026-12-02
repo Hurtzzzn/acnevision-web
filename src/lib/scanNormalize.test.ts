@@ -74,6 +74,8 @@ describe('scanNormalize', () => {
       analysisId: 'det-local1',
       thumbUrl: 'data:image/jpeg;base64,thumb',
       imageUrl: 'data:image/jpeg;base64,full',
+      gradcamBase64: 'ZmFrZS1ncmFkY2Ft',
+      probabilities: { mild: 0.2, moderate: 0.7, severe: 0.1, very_severe: 0 },
     });
 
     const listRes = normalizeScanListResponse({
@@ -109,6 +111,8 @@ describe('scanNormalize', () => {
     expect(detail.lesions[0].label).toBe('Jerawat');
     expect(detail.classification?.severity).toBe('moderate');
     expect(detail.classification?.confidence).toBe(0.82);
+    expect(detail.classification?.gradcam_png_base64).toBe('ZmFrZS1ncmFkY2Ft');
+    expect(detail.classification?.probabilities.moderate).toBe(0.7);
   });
 
   it('normalizes saveScan, detect, analyze, trend, and user stats safely', () => {
